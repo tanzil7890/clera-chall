@@ -37,19 +37,28 @@ Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds t
 | [0 — Safety net](#phase-0--safety-net) | ✅ Done | `e3ecdd2` | 24 tests pass; both endpoints return the scaffold response; port 8000 free |
 | [1 — SurrealDB running locally](#phase-1--surrealdb-running-locally) | ✅ Done | `ae39307` | `matchmaking_surrealdb` healthy, version `surrealdb-4.1.0`; root login from `.env` works, a wrong password gets 401; endpoints unchanged |
 | [2 — Foundations](#phase-2--foundations-no-behaviour-change) | ✅ Done | `3febb31` | 28 tests pass; type-check, lint and format clean; no lockfile in the function folders; endpoints unchanged after the function server reloaded with the new import maps |
-| [3 — Step 3: schema, store, seed](#phase-3--step-3-schema-fruit-store-seed-data) | ⬜ Next | — | — |
-| [4 — Step 4: matching](#phase-4--step-4-matching) | ⬜ Not started | — | — |
-| [5 — Step 5: LLM narration](#phase-5--step-5-llm-narration) | ⬜ Not started | — | — |
+| [3 — Step 3: schema, store, seed](#phase-3--step-3-schema-fruit-store-seed-data) | ✅ Done | `4e47fd8` | `pnpm db:setup` loads 20 apples and 20 oranges and is idempotent; all 40 stored fruits equal the source file; 28 tests pass; `functions:check` exits 0; endpoints unchanged |
+| [4 — Step 4: matching](#phase-4--step-4-matching) | ✅ Done | `a709a2f` | 45 tests pass; `functions:check` exits 0; match edges written and read back correctly on a live database; endpoints unchanged |
+| [5 — Step 5: LLM narration](#phase-5--step-5-llm-narration) | ⬜ Next | — | — |
 | [6 — Wire up and switch over](#phase-6--wire-up-and-switch-over) | ⬜ Not started | — | — |
 | [7 — Prove it and document it](#phase-7--prove-it-and-document-it) | ⬜ Not started | — | — |
 
-README task-flow status: steps 1–2 done; **steps 3, 4 and 5 are still not implemented**. Phases 0–2 are groundwork only and do not change what the endpoints return.
+README status after Phase 4:
+
+| README item | Status |
+| --- | --- |
+| Data Setup — seed data in SurrealDB | ✅ Done: 40 fruits loaded by `pnpm db:setup` |
+| Step 3 — store the fruit | 🟡 Code written and tested against the live database; **not yet called by the endpoints** (Phase 6) |
+| Step 4 — match the fruit | 🟡 Code written and tested; **not yet called by the endpoints** (Phase 6) |
+| Step 5 — communicate via LLM | ⬜ Not started (Phase 5) |
+
+The endpoints still return `{"message":"Apple received"}` / `{"message":"Orange received"}`. That is intended: nothing changes for callers until the switch-over in Phase 6.
 
 ---
 
 ## 1. Where the project stands today
 
-> This table describes the scaffold as it was before Phase 0. Since then the groundwork of Phases 0–2 has been added (see [Progress](#progress)): SurrealDB runs locally and the dependencies are pinned, but nothing below has changed status yet.
+> This table describes the scaffold as it was before Phase 0. For the current state see [Progress](#progress): the seed data is now in SurrealDB and the code for steps 3 and 4 exists and is tested, but the two `index.ts` files below are unchanged until Phase 6.
 
 | README item | Status | Evidence |
 | --- | --- | --- |
@@ -1007,6 +1016,15 @@ git add -A && git commit -m "chore: pin dependencies, add domain types, config a
 
 ## Phase 3 — Step 3: schema, fruit store, seed data
 
+> **Status: ✅ Done on 2026-12-13** — commit `4e47fd8` on `feat/steps-3-5`.
+> - All three files created, byte-identical to the code blocks below.
+> - `pnpm db:setup`: first run applied `001_init.surql` and loaded 20 apples and 20 oranges; the second run reported `already applied` with the same counts; `--no-seed` ran the schema part only.
+> - Gate: `ok | 28 passed | 0 failed`; `pnpm functions:check` exits 0; tables `fruit`, `matched_with`, `conversation`, `message`, `schema_migration` and the database user `matchmaker_app` exist.
+> - Data check: all 40 stored fruits were compared field by field with `data/raw_apples_and_oranges.json` — 0 mismatches. The unknown values survive as `NULL` (size 2, weight 3, hasChemicals 4, as in the file). The 10 single-value `shineFactor` preferences are stored as one-element arrays.
+> - `db/fruitStore.ts` against the real database, read only, signed in as `matchmaker_app` with the credentials from `.env`: lists 20 apples and 20 oranges; that user cannot create users.
+> - `db/fruitStore.ts` writes, in a throwaway namespace that was removed afterwards: a saved fruit comes back with an id like `fruit:apple_<32 hex>`, `null` attributes round-trip, absent preferences stay absent, 25 random generated fruits all pass the schema. The schema rejects an unknown fruit type, a missing attribute key, an undeclared field, an invalid shine value, and an edge to a fruit that does not exist.
+> - The real database was left with exactly the 40 seed fruits and no edges. Endpoints still return the scaffold response.
+
 **Goal:** the 40 seed fruits are in SurrealDB, and the code that stores a new fruit exists. This also satisfies the README's "Data Setup" task and the first hard requirement.
 
 **Changes:** three new files. No function code is wired yet.
@@ -1366,6 +1384,17 @@ git add -A && git commit -m "feat: SurrealDB schema, seed loader and fruit store
 ---
 
 ## Phase 4 — Step 4: matching
+
+> **Status: ✅ Done on 2026-12-13** — commit `a709a2f` on `feat/steps-3-5`.
+> - All five files created, byte-identical to the code blocks below.
+> - Gate: `ok | 45 passed | 0 failed` (10 score tests, 7 rank tests added); `pnpm functions:check` exits 0; `deno fmt --check` clean.
+> - Matching on the real seed data (read only, nothing written): all 400 apple–orange pairs scored from both arrival directions (800 scores), 191 distinct values from 0% to 100%, median 62%. Every seed fruit has at least one partner; best-match scores range from 67% to 100%, with a median of 100%. A pair gets the same score whichever side arrives (400 pairs checked). The ranking is identical when the input order is shuffled. 500 random fruits: ranks run 1..n, sorted, all within [0, 1], limit respected, opposite type only.
+> - `db/matchStore.ts` on a live database, in a throwaway namespace that was removed afterwards: 5 edges per incoming fruit; every edge points apple → orange, for an incoming apple and for an incoming orange; stored rank, scores, version and per-wish breakdown equal the computed values; the graph hop `->matched_with->fruit` returns the 5 partners; saving the same matches again adds nothing; an empty list is a no-op; a batch containing an edge to a missing fruit is rejected as a whole; a score above 1 is rejected by the schema.
+> - The real database was left with exactly the 40 seed fruits and no edges. Endpoints still return the scaffold response.
+>
+> Two things learned here that matter later:
+> - **Ties at the top are common.** 22 of the 40 seed fruits have two or more partners with an identical best score, which follows from preferences that are relaxed by design. The order among them is decided by the tie-breaks, not by the score. If the dashboard should show why one perfect match was preferred over another, that needs an additional signal (section 8).
+> - **Counting zero rows.** In SurrealDB 4.1, `SELECT VALUE count() FROM … WHERE … GROUP ALL` returns `[0]` when nothing matches, not `[]`. Read the number; do not test the array length.
 
 **Goal:** scoring and ranking exist as pure, tested functions, plus the store that writes match edges.
 
@@ -3072,6 +3101,7 @@ The structure above was chosen so that each of these is an addition, not a rewri
 | **Dashboard metrics from SurrealDB** (README "Metrics & Analytics") | [`frontend/app/dashboard/loader.ts`](../frontend/app/dashboard/loader.ts) runs on the server: add `surrealdb` to `frontend/package.json`, connect to `http://127.0.0.1:8000`, run the queries in [section 9](#9-reference) | Give the dashboard its own read-only user: one line in `surrealdb/setup.ts`, `DEFINE USER … ROLES VIEWER`. Keep its credentials in `frontend/.env.local` without the `NEXT_PUBLIC_` prefix so they stay on the server. |
 | **"New Conversation" button and the visualization** (hard requirement 2) | The button calls an endpoint; the response already contains everything to render. To replay a stored conversation, read `message` rows by `conversation`, ordered by `seq` | `role` and `kind` tell the UI how to draw each entry: the fruit's two statements, two system events, the matchmaker's reply. The `Conversation` and `ConversationMessage` types in [`frontend/lib/store.ts`](../frontend/lib/store.ts) are close to this shape. `supabase/config.toml` has `verify_jwt = true`: outside `--no-verify-jwt` the browser must send the anon key as `Authorization: Bearer …`. |
 | **Metrics that show the matching is good** | Queries over `matched_with` and `conversation` | Candidates: distribution of `mutualScore`; share of fruits whose best match is above a threshold; balance `abs(appleToOrangeScore − orangeToAppleScore)`; share of `unknown` outcomes in `breakdown`; LLM fallback rate and latency; all of it split by `algorithmVersion`. |
+| **Telling equal scores apart** | The tie-breaks in `matching/rank.ts` | Found in Phase 4: 22 of the 40 seed fruits have several partners with the same best score. Options: add a closeness term (how near size and weight are to the middle of the wanted range), or present tied partners as equals instead of ranking them. Either way bump `ALGORITHM_VERSION`. |
 | **Tell both parties** (README problem statement, point 2) | A second narration addressed to the rank-1 partner, stored as another `message` | Needs a recipient on `message`: migration `002`, `DEFINE FIELD recipient ON message TYPE option<record<fruit>>` (`option`, so existing rows stay valid — trap 6). |
 | **Accept / decline, exclusive matches** | A `status` field on `matched_with`; filter the candidate query | Decision 14 changes here: an accepted fruit leaves the pool. |
 | **LLM reads the fruit's words** | A new adapter next to `narrator.ts` that extracts structured preferences from `communication.preferences` | You hold the ground truth (`fruit.preferences`), so extraction accuracy is a metric you can compute exactly. |
