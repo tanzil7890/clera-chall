@@ -8,6 +8,8 @@ This guide takes the scaffold from "steps 1–2 work, steps 3–5 are TODO" to a
 
 ## Contents
 
+- [Progress](#progress) — which phases are done
+
 1. [Where the project stands today](#1-where-the-project-stands-today)
 2. [What you are building](#2-what-you-are-building)
 3. [Decisions and why](#3-decisions-and-why)
@@ -26,9 +28,28 @@ This guide takes the scaffold from "steps 1–2 work, steps 3–5 are TODO" to a
 8. [Roadmap: the parts that come next](#8-roadmap-the-parts-that-come-next)
 9. [Reference](#9-reference)
 
+## Progress
+
+Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds the baseline commit.
+
+| Phase | Status | Commit | Gate result in this repository |
+| --- | --- | --- | --- |
+| [0 — Safety net](#phase-0--safety-net) | ✅ Done | `e3ecdd2` | 24 tests pass; both endpoints return the scaffold response; port 8000 free |
+| [1 — SurrealDB running locally](#phase-1--surrealdb-running-locally) | ✅ Done | `ae39307` | `matchmaking_surrealdb` healthy, version `surrealdb-4.1.0`; root login from `.env` works, a wrong password gets 401; endpoints unchanged |
+| [2 — Foundations](#phase-2--foundations-no-behaviour-change) | ✅ Done | `3febb31` | 28 tests pass; type-check, lint and format clean; no lockfile in the function folders; endpoints unchanged after the function server reloaded with the new import maps |
+| [3 — Step 3: schema, store, seed](#phase-3--step-3-schema-fruit-store-seed-data) | ⬜ Next | — | — |
+| [4 — Step 4: matching](#phase-4--step-4-matching) | ⬜ Not started | — | — |
+| [5 — Step 5: LLM narration](#phase-5--step-5-llm-narration) | ⬜ Not started | — | — |
+| [6 — Wire up and switch over](#phase-6--wire-up-and-switch-over) | ⬜ Not started | — | — |
+| [7 — Prove it and document it](#phase-7--prove-it-and-document-it) | ⬜ Not started | — | — |
+
+README task-flow status: steps 1–2 done; **steps 3, 4 and 5 are still not implemented**. Phases 0–2 are groundwork only and do not change what the endpoints return.
+
 ---
 
 ## 1. Where the project stands today
+
+> This table describes the scaffold as it was before Phase 0. Since then the groundwork of Phases 0–2 has been added (see [Progress](#progress)): SurrealDB runs locally and the dependencies are pinned, but nothing below has changed status yet.
 
 | README item | Status | Evidence |
 | --- | --- | --- |
@@ -266,6 +287,11 @@ Not touched at all: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit
 
 ## Phase 0 — Safety net
 
+> **Status: ✅ Done on 2026-12-13** — commit `e3ecdd2` on `main`.
+> - Repository initialised; 38 files in the baseline commit, scanned for secrets first (none; no `.env` file existed).
+> - Gate: `ok | 24 passed | 0 failed`; apple and orange endpoints returned the scaffold response with 200; nothing listening on port 8000.
+> - One addition to the steps below: after the baseline commit a branch was created, `git switch -c feat/steps-3-5`, and all later phases are committed there. `main` stays at the untouched baseline, which makes "go back to the scaffold" a single `git switch main`.
+
 **Goal:** be able to undo anything, and know what "working" looks like before you change it.
 
 **Changes:** none to the code.
@@ -311,6 +337,12 @@ These three results are your regression baseline. The first two must stay true t
 ---
 
 ## Phase 1 — SurrealDB running locally
+
+> **Status: ✅ Done on 2026-12-13** — commit `ae39307` on `feat/steps-3-5`.
+> - Created `docker-compose.yml`, `.env.example` and `.env`; added the six scripts to `package.json` (the four existing scripts are unchanged and still work).
+> - `.env` holds two randomly generated local passwords, is readable only by you (mode 600) and is git-ignored. Open it to see them; `supabase/functions/.env` in Phase 5 needs the same `SURREAL_PASS`.
+> - Gate: `matchmaking_surrealdb Up (healthy)`; `surrealdb-4.1.0`; bound to `127.0.0.1:8000` only; volume `matchmaking_surrealdb_data` created.
+> - Extra checks: a query as root with the `.env` credentials succeeds, a wrong password gets HTTP 401; both endpoints still return the scaffold response; 24 tests pass; all 10 Supabase containers still running.
 
 **Goal:** a persistent SurrealDB 4.1 on `127.0.0.1:8000`, started with one command.
 
@@ -442,6 +474,13 @@ git add -A && git commit -m "chore: run SurrealDB locally with docker compose"
 ---
 
 ## Phase 2 — Foundations (no behaviour change)
+
+> **Status: ✅ Done on 2026-12-13** — commit `3febb31` on `feat/steps-3-5`.
+> - All nine steps applied; every file is byte-identical to the code block shown below.
+> - Gate: `ok | 28 passed | 0 failed`; `deno check` on `_shared/` clean (7 files); no `deno.lock` in `get-incoming-apple/`, `get-incoming-orange/` or `surrealdb/`; `_shared/deno.lock` unchanged.
+> - Endpoints: the running `supabase functions serve` restarted its runtime on the `deno.json` change and both functions still return the scaffold response with 200; CORS preflight 200; no boot error in the edge-runtime log.
+> - Extra checks: both function folders type-check with their own `deno.json`; `deno lint` and `deno fmt --check` clean on the new files; `generateFruit.ts`, its tests, both `index.ts`, `supabase/config.toml`, `frontend/` and `data/` have no diff; frontend `pnpm lint` and `tsc --noEmit` pass and `/dashboard` answers 200.
+> - `db/client.ts` was exercised against the live database through a temporary namespace (removed afterwards): connect, sign in as a database-level user and run a bound query; an error thrown by the work propagates unchanged; a wrong password and a closed port both surface as `DatabaseUnavailableError`.
 
 **Goal:** dependencies pinned, shared types and configuration in place, the database client written. The endpoints still return the scaffold response.
 
