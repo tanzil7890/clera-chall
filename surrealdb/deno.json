@@ -1,0 +1,6 @@
+{
+  "lock": false,
+  "imports": {
+    "surrealdb": "npm:surrealdb@2.2.2"
+  }
+}
