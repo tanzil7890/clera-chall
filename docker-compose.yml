@@ -1,0 +1,29 @@
+# Local SurrealDB for the matchmaking system.
+# Supabase's own containers are managed separately by `npx supabase start`.
+name: matchmaking
+
+services:
+  surrealdb:
+    image: surrealdb/surrealdb:v4.1.0
+    container_name: matchmaking_surrealdb
+    restart: unless-stopped
+    command:
+      - start
+      - --user
+      - ${SURREAL_ROOT_USER:?set SURREAL_ROOT_USER in .env}
+      - --pass
+      - ${SURREAL_ROOT_PASS:?set SURREAL_ROOT_PASS in .env}
+      - surrealkv:/data/matchmaking.db
+    ports:
+      # Loopback only: reachable from this machine, not from the network.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - surrealdb_data:/data
+    healthcheck:
+      test: ["CMD", "/surreal", "is-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  surrealdb_data:
