@@ -1,0 +1,178 @@
+/**
+ * The incoming-fruit use case: task-flow steps 1–5 from the README.
+ *
+ * Knows nothing about HTTP, SurrealDB or the LLM provider — it talks to the
+ * ports in domain.ts. That keeps it unit-testable with in-memory fakes and
+ * lets the same function run from an edge function today and a Trigger.dev
+ * task later.
+ */
+import {
+  communicateAttributes,
+  communicatePreferences,
+  type Fruit,
+  type FruitType,
+  generateFruit,
+} from "./generateFruit.ts";
+import type {
+  Communication,
+  ConversationMessage,
+  ConversationStore,
+  FruitStore,
+  LlmUsage,
+  MatchNarrator,
+  MatchStore,
+  RankedMatch,
+  StoredFruit,
+} from "./domain.ts";
+import { rankCandidates } from "./matching/rank.ts";
+import { ALGORITHM_VERSION } from "./matching/score.ts";
+
+export interface PipelineDeps {
+  fruits: FruitStore;
+  matches: MatchStore;
+  conversations: ConversationStore;
+  narrator: MatchNarrator;
+  matchLimit: number;
+  /** Injectable for tests; defaults to the random generator. */
+  generate?: (type: FruitType) => Fruit;
+}
+
+export interface MatchSummary {
+  rank: number;
+  fruitId: string;
+  mutualScore: number;
+  appleToOrangeScore: number;
+  orangeToAppleScore: number;
+  attributes: StoredFruit["attributes"];
+  breakdown: {
+    incomingLikesCandidate: RankedMatch["incomingLikesCandidate"]["criteria"];
+    candidateLikesIncoming: RankedMatch["candidateLikesIncoming"]["criteria"];
+  };
+}
+
+export interface PipelineResult {
+  /** The matchmaker's message to the fruit (LLM, or template on fallback). */
+  message: string;
+  conversationId: string;
+  fruit: StoredFruit;
+  communication: Communication;
+  matches: MatchSummary[];
+  llm: LlmUsage;
+  meta: {
+    algorithmVersion: string;
+    candidatesConsidered: number;
+    durationMs: number;
+  };
+}
+
+function summarize(incoming: StoredFruit, match: RankedMatch): MatchSummary {
+  const incomingIsApple = incoming.type === "apple";
+  return {
+    rank: match.rank,
+    fruitId: match.candidate.id,
+    mutualScore: match.mutualScore,
+    appleToOrangeScore: incomingIsApple
+      ? match.incomingLikesCandidate.score
+      : match.candidateLikesIncoming.score,
+    orangeToAppleScore: incomingIsApple
+      ? match.candidateLikesIncoming.score
+      : match.incomingLikesCandidate.score,
+    attributes: match.candidate.attributes,
+    breakdown: {
+      incomingLikesCandidate: match.incomingLikesCandidate.criteria,
+      candidateLikesIncoming: match.candidateLikesIncoming.criteria,
+    },
+  };
+}
+
+export async function processIncomingFruit(
+  type: FruitType,
+  deps: PipelineDeps,
+): Promise<PipelineResult> {
+  const startedAt = performance.now();
+  const oppositeType: FruitType = type === "apple" ? "orange" : "apple";
+
+  // Step 1: generate a new fruit instance.
+  const generated = (deps.generate ?? generateFruit)(type);
+
+  // Step 2: capture the fruit's communication.
+  const communication: Communication = {
+    attributes: communicateAttributes(generated),
+    preferences: communicatePreferences(generated),
+  };
+
+  // Step 3: store the new fruit in SurrealDB.
+  const fruit = await deps.fruits.save({
+    fruit: generated,
+    communication,
+    source: "generated",
+  });
+
+  // Step 4: match the fruit to potential partners.
+  const candidates = await deps.fruits.listByType(oppositeType);
+  const matches = rankCandidates(fruit, candidates, { limit: deps.matchLimit });
+  await deps.matches.saveAll(fruit, matches, ALGORITHM_VERSION);
+
+  // Step 5: communicate the matching results via LLM.
+  const narration = await deps.narrator.narrate({
+    fruit,
+    matches,
+    candidatesConsidered: candidates.length,
+  });
+
+  // Audit trail: what was said, in order. Feeds the conversation visualization.
+  const topScore = matches[0]?.mutualScore ?? null;
+  const messages: ConversationMessage[] = [
+    {
+      seq: 1,
+      role: "fruit",
+      kind: "attributes",
+      content: communication.attributes,
+    },
+    {
+      seq: 2,
+      role: "fruit",
+      kind: "preferences",
+      content: communication.preferences,
+    },
+    {
+      seq: 3,
+      role: "system",
+      kind: "stored",
+      content: `Stored as ${fruit.id}.`,
+    },
+    {
+      seq: 4,
+      role: "system",
+      kind: "matching",
+      content:
+        `Compared with ${candidates.length} ${oppositeType}s; proposing ${matches.length}.`,
+    },
+    { seq: 5, role: "matchmaker", kind: "result", content: narration.message },
+  ];
+  const durationMs = Math.round(performance.now() - startedAt);
+  const conversationId = await deps.conversations.save({
+    fruitId: fruit.id,
+    candidatesConsidered: candidates.length,
+    matchCount: matches.length,
+    topScore,
+    algorithmVersion: ALGORITHM_VERSION,
+    durationMs,
+    llm: narration.llm,
+    messages,
+  });
+
+  return {
+    message: narration.message,
+    conversationId,
+    fruit,
+    communication,
+    matches: matches.map((match) => summarize(fruit, match)),
+    llm: narration.llm,
+    meta: {
+      algorithmVersion: ALGORITHM_VERSION,
+      candidatesConsidered: candidates.length,
+      durationMs,
+    },
+  };
+}
