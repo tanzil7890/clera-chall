@@ -10,6 +10,8 @@ import { ConversationPanel } from "./components/conversation-panel";
 import { DataError } from "./components/data-error";
 import { InboxList } from "./components/inbox-list";
 import { KpiRow } from "./components/kpi-row";
+import { LiveActivity } from "./components/live-activity";
+import { LiveStatus } from "./components/live-status";
 import { NewConversation } from "./components/new-conversation";
 import { RefreshButton } from "./components/refresh-button";
 import { ToldPairs } from "./components/told-pairs";
@@ -164,8 +166,9 @@ export default async function DashboardPage({
             <h1 className="text-2xl font-bold tracking-tight">
               🍎 Matchmaking Dashboard 🍊
             </h1>
-            <p className="mt-1 text-sm text-muted">
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
               Creating perfect pears, one match at a time
+              <LiveStatus />
             </p>
           </div>
           <NewConversation />
@@ -173,6 +176,8 @@ export default async function DashboardPage({
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-8">
+        {/* Outside the data boundary: it also says so when SurrealDB is away. */}
+        <LiveActivity />
         <Suspense fallback={<DashboardSkeleton />}>
           <DashboardContent conversationParam={conversationParam} />
         </Suspense>

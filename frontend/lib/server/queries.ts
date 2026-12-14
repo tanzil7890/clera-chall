@@ -16,7 +16,11 @@ import {
   toConversationDetail,
   toConversationSummary,
 } from "../dashboard-model";
-import { GREAT_PEAR_THRESHOLD, isFruitKey } from "../format";
+import {
+  GREAT_PEAR_THRESHOLD,
+  isConversationId,
+  isFruitKey,
+} from "../format";
 import {
   INBOX_PAGE_SIZE,
   pageWindow,
@@ -224,13 +228,6 @@ type ConversationRows = [
   RawMessage[],
   RawEdge[],
 ];
-
-/** Ids come from the URL, so they are checked before they reach a query. */
-const CONVERSATION_ID = /^conversation:conv_[0-9a-f]{32}$/;
-
-export function isConversationId(value: unknown): value is string {
-  return typeof value === "string" && CONVERSATION_ID.test(value);
-}
 
 async function queryConversation(
   db: Surreal,

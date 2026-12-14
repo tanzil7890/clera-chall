@@ -439,9 +439,48 @@ body {
   background: color-mix(in srgb, var(--color-pear) 12%, var(--color-card));
 }
 
+/* =============================================================================
+   LIVE UPDATES
+   The dot always sits next to a word (see live-status.tsx).
+   ============================================================================= */
+
+.live-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--color-muted);
+}
+
+.live-dot--live {
+  background: var(--color-pear);
+  animation: live-ring 2s ease-out infinite;
+}
+
+.live-dot--connecting,
+.live-dot--reconnecting {
+  background: var(--color-orange);
+  animation: pulse-subtle 1.2s ease-in-out infinite;
+}
+
+.live-dot--down {
+  background: var(--viz-negative);
+}
+
+@keyframes live-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-pear) 60%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 0.375rem transparent;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
-  .animate-pulse-subtle {
+  .animate-pulse-subtle,
+  .live-dot {
     animation: none;
   }
 }

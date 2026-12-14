@@ -1,9 +1,9 @@
 import "server-only";
 import { Effect } from "effect";
+import { isConversationId } from "@/lib/format";
 import { parsePage } from "@/lib/inbox-model";
 import {
   type DashboardPageData,
-  isConversationId,
   loadDashboardPage,
   loadFruitInbox,
 } from "@/lib/server/queries";

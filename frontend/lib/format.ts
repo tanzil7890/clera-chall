@@ -124,6 +124,16 @@ export function isFruitKey(value: unknown): value is string {
   return typeof value === "string" && FRUIT_KEY.test(value);
 }
 
+/**
+ * The one shape a conversation's record id has. Ids arrive in URLs and in
+ * live events, so they are checked before they reach a query or a link.
+ */
+const CONVERSATION_ID = /^conversation:conv_[0-9a-f]{32}$/;
+
+export function isConversationId(value: unknown): value is string {
+  return typeof value === "string" && CONVERSATION_ID.test(value);
+}
+
 /** Where a fruit's own page (its profile and inbox) lives. */
 export function fruitHref(id: string): string {
   return `/dashboard/fruits/${fruitKey(id)}`;
