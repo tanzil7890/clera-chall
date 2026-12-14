@@ -184,7 +184,12 @@ function generatePreferences(attributes: FruitAttributes): FruitPreferences {
   // ~40% chance to have a size preference (generous range)
   if (randomChance(0.4) && attributes.size !== null) {
     const margin = randomNormalClamped(2.5, 1.0, 1.5, 5.0);
-    const preferredSize = attributes.size + randomNormal(0, 1);
+    // Kept inside the valid span: a centre beyond it made the two clamps
+    // below cross, yielding a range with min > max that nobody can satisfy.
+    const preferredSize = Math.max(
+      SIZE_MIN,
+      Math.min(SIZE_MAX, attributes.size + randomNormal(0, 1))
+    );
 
     // Sometimes only min, sometimes only max, sometimes both
     const rangeType = randomPick(["both", "min", "max"]);
@@ -205,7 +210,11 @@ function generatePreferences(attributes: FruitAttributes): FruitPreferences {
   // ~35% chance to have a weight preference (generous range)
   if (randomChance(0.35) && attributes.weight !== null) {
     const margin = randomNormalClamped(40, 15, 20, 80);
-    const preferredWeight = attributes.weight + randomNormal(0, 20);
+    // Same guard as for size.
+    const preferredWeight = Math.max(
+      WEIGHT_MIN,
+      Math.min(WEIGHT_MAX, attributes.weight + randomNormal(0, 20))
+    );
 
     const rangeType = randomPick(["both", "min", "max"]);
     if (rangeType === "both" || rangeType === "min") {
