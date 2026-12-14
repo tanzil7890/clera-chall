@@ -1,5 +1,6 @@
 import { Effect, Either } from "effect";
 import { startConversation } from "@/lib/server/functions";
+import { refuseCrossOrigin } from "@/lib/server/origin";
 
 /**
  * POST /api/conversations  { "type": "apple" | "orange" }
@@ -10,12 +11,8 @@ import { startConversation } from "@/lib/server/functions";
  */
 export async function POST(request: Request): Promise<Response> {
   // Each call creates data and costs an LLM request, so refuse other origins.
-  const origin = request.headers.get("origin");
-  if (origin && new URL(origin).host !== request.headers.get("host")) {
-    return Response.json({ error: "Cross-origin requests are not allowed" }, {
-      status: 403,
-    });
-  }
+  const refusal = refuseCrossOrigin(request);
+  if (refusal) return refusal;
 
   const body = await request.json().catch(() => null) as
     | { type?: unknown }

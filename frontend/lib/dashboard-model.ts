@@ -4,6 +4,12 @@
  *
  * The queries that produce these rows live in lib/server/queries.ts.
  */
+import {
+  buildAnswerSummary,
+  type RawAnswerFields,
+  type RawAnswerSummary,
+  toPairAnswers,
+} from "./answers-model.ts";
 import { ATTRIBUTE_ORDER } from "./format.ts";
 import type {
   CriterionOutcome,
@@ -38,7 +44,13 @@ export interface RawSummaryRow {
 }
 
 export interface RawMetrics {
-  pool: { type: FruitType; source: "seed" | "generated"; total: number }[];
+  pool: {
+    type: FruitType;
+    source: "seed" | "generated";
+    total: number;
+    /** Fruits of this group that are part of a pear; absent before answers existed. */
+    paired?: number | null;
+  }[];
   conversations:
     | {
       conversations: number;
@@ -60,6 +72,7 @@ export interface RawMetrics {
     outputTokens: number | null;
   }[];
   proposals: { proposals: number; meanGap: number | null } | undefined;
+  answers: Partial<RawAnswerSummary> | undefined;
   partners:
     | {
       told: number;
@@ -128,7 +141,7 @@ export interface RawMessage {
   recipient?: string | null;
 }
 
-export interface RawEdge {
+export interface RawEdge extends RawAnswerFields {
   rank: number;
   mutualScore: number;
   appleToOrangeScore: number;
@@ -210,6 +223,7 @@ export function toConversationDetail(
         rank: edge.rank,
         partner: toProfile(fruitIsApple ? edge.orange : edge.apple),
         mutualScore: edge.mutualScore,
+        answers: toPairAnswers(edge),
         fruitLikesPartner: fruitIsApple
           ? { score: edge.appleToOrangeScore, criteria: appleCriteria }
           : { score: edge.orangeToAppleScore, criteria: orangeCriteria },
@@ -311,12 +325,22 @@ export function buildWishOutcomes(
 export function buildMetrics(raw: RawMetrics): DashboardMetrics {
   const sum = (rows: RawMetrics["pool"]) =>
     rows.reduce((total, row) => total + row.total, 0);
+  // A fruit that is half of a pear has left the pool.
+  const free = (rows: RawMetrics["pool"]) =>
+    rows.reduce((total, row) => total + row.total - (row.paired ?? 0), 0);
+  const apples = raw.pool.filter((row) => row.type === "apple");
+  const oranges = raw.pool.filter((row) => row.type === "orange");
   const pool = {
-    apples: sum(raw.pool.filter((row) => row.type === "apple")),
-    oranges: sum(raw.pool.filter((row) => row.type === "orange")),
+    apples: sum(apples),
+    oranges: sum(oranges),
     seed: sum(raw.pool.filter((row) => row.source === "seed")),
     generated: sum(raw.pool.filter((row) => row.source === "generated")),
     total: sum(raw.pool),
+    available: {
+      apples: free(apples),
+      oranges: free(oranges),
+      total: free(raw.pool),
+    },
   };
 
   const conversations = raw.conversations?.conversations ?? 0;
@@ -357,6 +381,7 @@ export function buildMetrics(raw: RawMetrics): DashboardMetrics {
       told: raw.partners?.told ?? 0,
       byModel: raw.partners?.byModel ?? 0,
     },
+    answers: buildAnswerSummary(raw.answers),
     meanDurationMs: numberOrNull(raw.conversations?.meanDurationMs),
     bestScoreHistogram: buildHistogram(raw.histogram),
     trend: [...raw.trend].reverse().map((row) => ({

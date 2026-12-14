@@ -28,6 +28,7 @@ import type {
   FruitType,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { DecisionMark, StatusChip } from "./answer-marks";
 import { Chips } from "./chips";
 import { FruitLink } from "./fruit-link";
 
@@ -341,6 +342,13 @@ export function ConversationView({
     return index !== -1 && index < visible;
   };
 
+  // The pair both fruits were told about, with what each has answered.
+  const told = partner
+    ? conversation.matches.find((match) =>
+      match.partner.id === partner.fruitId
+    )
+    : undefined;
+
   const attributesText = contentOf("attributes");
   const preferencesText = contentOf("preferences");
   const resultText = conversation.resultMessage;
@@ -475,6 +483,42 @@ export function ConversationView({
           >
             {partner.message}
           </MatchmakerMessage>
+        )}
+
+        {shown("partner") && partner && told?.answers && (
+          <div
+            className="rounded-lg border border-dashed border-[var(--color-border)] px-3 py-2.5 text-sm"
+            data-answers={told.answers.status}
+          >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <span className="text-xs text-muted">What they answered</span>
+              <StatusChip status={told.answers.status} />
+              <span className="inline-flex items-center gap-1.5">
+                <span>
+                  <FruitLink id={fruit.id} type={fruit.type} />:
+                </span>
+                <DecisionMark
+                  decision={fruit.type === "apple"
+                    ? told.answers.apple
+                    : told.answers.orange}
+                />
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span>
+                  <FruitLink id={partner.fruitId} type={other} />:
+                </span>
+                <DecisionMark
+                  decision={other === "apple"
+                    ? told.answers.apple
+                    : told.answers.orange}
+                />
+              </span>
+            </div>
+            <p className="mt-2 text-xs text-muted">
+              Each fruit accepts or declines on its own page. A yes from both
+              makes a pear, and the two leave the pool.
+            </p>
+          </div>
         )}
       </div>
     </article>

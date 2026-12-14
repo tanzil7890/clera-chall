@@ -15,6 +15,7 @@ import type { FruitInbox, FruitType, InboxEntry } from "@/lib/types";
 import { Chips } from "./chips";
 import { FruitLink } from "./fruit-link";
 import { StatTile } from "./kpi-row";
+import { MatchAnswer } from "./match-answer";
 
 const otherType = (type: FruitType): FruitType =>
   type === "apple" ? "orange" : "apple";
@@ -56,7 +57,10 @@ function Occasion({ entry, type }: { entry: InboxEntry; type: FruitType }) {
   );
 }
 
-function Entry({ entry, type }: { entry: InboxEntry; type: FruitType }) {
+function Entry(
+  { entry, fruit }: { entry: InboxEntry; fruit: FruitInbox["fruit"] },
+) {
+  const { type } = fruit;
   return (
     <li className="rounded-lg border border-[var(--color-border)] p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -85,6 +89,13 @@ function Entry({ entry, type }: { entry: InboxEntry; type: FruitType }) {
           Open the conversation →
         </Link>
       </div>
+      {entry.pair && entry.counterpart && (
+        <MatchAnswer
+          fruit={{ id: fruit.id, type }}
+          other={entry.counterpart}
+          pair={entry.pair}
+        />
+      )}
     </li>
   );
 }
@@ -160,6 +171,39 @@ export function FruitInboxView({ inbox }: { inbox: FruitInbox }) {
             )}
         </p>
       </header>
+
+      {inbox.pairedWith
+        ? (
+          <p
+            className="mb-8 rounded-lg border border-[var(--color-pear)] px-4 py-3 text-sm"
+            data-pear="true"
+          >
+            <span aria-hidden="true">🍐</span>{" "}
+            <span className="font-semibold">A pear</span> with{" "}
+            <FruitLink id={inbox.pairedWith.id} type={inbox.pairedWith.type} />
+            {inbox.pairedAt && (
+              <>
+                {" "}since{" "}
+                <time dateTime={inbox.pairedAt}>{formatUtc(inbox.pairedAt)}</time>
+              </>
+            )}
+            . Both said yes. This {fruit.type}{" "}
+            has left the pool: it is no longer proposed to new arrivals.
+          </p>
+        )
+        : inbox.toAnswer > 0 && (
+          <p
+            className="mb-8 rounded-lg border border-[var(--color-border)] px-4 py-3 text-sm"
+            data-to-answer={inbox.toAnswer}
+          >
+            <span className="font-semibold">
+              {countOf(inbox.toAnswer, "match", "matches")}{" "}
+              {inbox.toAnswer === 1 ? "is" : "are"} waiting for this{" "}
+              {fruit.type}&apos;s answer.
+            </span>{" "}
+            Accept or decline in the inbox below.
+          </p>
+        )}
 
       <dl className="mb-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         <StatTile
@@ -248,7 +292,7 @@ export function FruitInboxView({ inbox }: { inbox: FruitInbox }) {
                 </p>
                 <ol className="mt-4 flex flex-col gap-3">
                   {inbox.entries.map((entry) => (
-                    <Entry key={entry.id} entry={entry} type={fruit.type} />
+                    <Entry key={entry.id} entry={entry} fruit={fruit} />
                   ))}
                 </ol>
                 <Pages inbox={inbox} />

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   countOf,
+  decisionWord,
   describeAttribute,
   describeAuthor,
   describeWish,
@@ -13,6 +14,8 @@ import {
   isFruitKey,
   percent,
   shortFruitId,
+  STATUS_ICONS,
+  STATUS_LABELS,
 } from "./format.ts";
 import type { FruitAttributes } from "./types.ts";
 
@@ -149,4 +152,17 @@ test("counts are spelled with the right number", () => {
   assert.equal(countOf(1, "message"), "1 message");
   assert.equal(countOf(45, "message"), "45 messages");
   assert.equal(countOf(1200, "pair"), "1,200 pairs");
+  assert.equal(countOf(1, "match", "matches"), "1 match");
+  assert.equal(countOf(2, "match", "matches"), "2 matches");
+});
+
+test("answers and outcomes have words, and every status has an icon and a label", () => {
+  assert.equal(decisionWord("accepted"), "yes");
+  assert.equal(decisionWord("declined"), "no");
+  assert.equal(decisionWord(null), "not yet");
+  for (const status of ["open", "paired", "declined", "withdrawn"] as const) {
+    assert.ok(STATUS_LABELS[status].length > 0, status);
+    assert.ok(STATUS_ICONS[status].length > 0, status);
+  }
+  assert.equal(new Set(Object.values(STATUS_ICONS)).size, 4);
 });

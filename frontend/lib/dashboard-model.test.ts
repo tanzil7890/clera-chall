@@ -42,6 +42,7 @@ const emptyRaw: RawMetrics = {
   lift: undefined,
   llm: [],
   proposals: undefined,
+  answers: undefined,
   partners: undefined,
   histogram: [],
   trend: [],
@@ -66,6 +67,16 @@ test("an empty database yields zeros and nulls, never NaN", () => {
   assert.deepEqual(metrics.trend, []);
   assert.deepEqual(metrics.partners, { told: 0, byModel: 0 });
   assert.equal(metrics.llm.inputTokens, 0);
+  assert.deepEqual(metrics.pool.available, { apples: 0, oranges: 0, total: 0 });
+  assert.deepEqual(metrics.answers, {
+    told: 0,
+    pears: 0,
+    declined: 0,
+    withdrawn: 0,
+    open: 0,
+    yes: 0,
+    no: 0,
+  });
 });
 
 test("pool is split by type and by source", () => {
@@ -84,7 +95,44 @@ test("pool is split by type and by source", () => {
     seed: 40,
     generated: 22,
     total: 62,
+    // No row says anything about pears: every fruit is still in the pool.
+    available: { apples: 31, oranges: 31, total: 62 },
   });
+});
+
+test("fruits that are part of a pear have left the pool", () => {
+  const { pool } = buildMetrics({
+    ...emptyRaw,
+    pool: [
+      { type: "apple", source: "seed", total: 20, paired: 1 },
+      { type: "apple", source: "generated", total: 17, paired: 2 },
+      { type: "orange", source: "seed", total: 20, paired: 3 },
+      { type: "orange", source: "generated", total: 18, paired: 0 },
+    ],
+  });
+  // Three pears: three apples and three oranges are gone, everyone is counted.
+  assert.equal(pool.total, 75);
+  assert.deepEqual(pool.available, { apples: 34, oranges: 35, total: 69 });
+});
+
+test("answers are passed through, so the tiles can add them up", () => {
+  const { answers } = buildMetrics({
+    ...emptyRaw,
+    answers: {
+      told: 8,
+      pears: 1,
+      declined: 1,
+      withdrawn: 2,
+      open: 4,
+      yes: 3,
+      no: 1,
+    },
+  });
+  assert.equal(
+    answers.pears + answers.declined + answers.withdrawn + answers.open,
+    answers.told,
+  );
+  assert.equal(answers.yes, 3);
 });
 
 test("great-pear rate is great / conversations", () => {
@@ -346,6 +394,22 @@ test("for an orange, the same edge is read from the other side", () => {
   assert.equal(first.fruitLikesPartner.criteria.length, 0);
   assert.equal(first.partnerLikesFruit.score, 0.8);
   assert.equal(first.partnerLikesFruit.criteria.length, 1);
+});
+
+test("only the pair both fruits were told about carries answers", () => {
+  const detail = toConversationDetail(conversation("apple"), messages, [
+    { ...edge(1), toldAt: "2026-12-14T00:00:05Z", appleDecision: "accepted" },
+    edge(2),
+  ]);
+  assert.deepEqual(detail.matches[0].answers, {
+    status: "open",
+    apple: "accepted",
+    orange: null,
+    toldAt: "2026-12-14T00:00:05Z",
+    closedAt: null,
+  });
+  // Rank 2 was shown to the arriving fruit alone: there is nothing to answer.
+  assert.equal(detail.matches[1].answers, null);
 });
 
 test("detail sorts messages and fills absent llm fields with null", () => {

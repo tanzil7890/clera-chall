@@ -129,6 +129,45 @@ test("an arrival from before both parties were told has no counterpart", () => {
   });
 });
 
+test("an entry carries the answers of its match, seen from this fruit", () => {
+  const edges = [{
+    in: "fruit:apple_new",
+    out: "fruit:seed_orange_12",
+    toldAt: "2026-12-14T03:22:07Z",
+    appleDecision: "accepted" as const,
+  }];
+  const asPartner = toInboxEntry("fruit:seed_orange_12", row(), edges);
+  assert.deepEqual(asPartner.pair, {
+    status: "open",
+    mine: null,
+    theirs: "accepted",
+    closedAt: null,
+    withdrawnBy: null,
+  });
+  const asArrival = toInboxEntry("fruit:apple_new", row(), edges);
+  assert.equal(asArrival.pair?.mine, "accepted");
+  assert.equal(asArrival.pair?.theirs, null);
+});
+
+test("no told edge, or nobody else told: nothing to answer", () => {
+  // The edge of another pair does not count.
+  const unrelated = [{
+    in: "fruit:apple_other",
+    out: "fruit:seed_orange_12",
+    toldAt: "2026-12-14T03:22:07Z",
+  }];
+  assert.equal(toInboxEntry("fruit:seed_orange_12", row(), unrelated).pair, null);
+  assert.equal(toInboxEntry("fruit:seed_orange_12", row()).pair, null);
+  // An arrival nobody else was told about has no counterpart at all.
+  const alone = toInboxEntry(
+    "fruit:apple_new",
+    row({ partnerId: undefined }),
+    [{ in: "fruit:apple_new", out: "fruit:seed_orange_12", toldAt: "x" }],
+  );
+  assert.equal(alone.counterpart, null);
+  assert.equal(alone.pair, null);
+});
+
 test("a partner message without recorded usage is not shown as model-written", () => {
   const entry = toInboxEntry(
     "fruit:seed_orange_12",
@@ -164,10 +203,66 @@ test("an inbox splits its messages by reason and carries the page", () => {
   assert.equal(inbox.page, 2);
   assert.equal(inbox.pageCount, 3);
   assert.equal(inbox.pageSize, 20);
+  // Nothing was said about a pear or open answers: in the pool, nothing to do.
+  assert.equal(inbox.pairedWith, null);
+  assert.equal(inbox.pairedAt, null);
+  assert.equal(inbox.toAnswer, 0);
   assert.deepEqual(inbox.entries.map((entry) => entry.reason), [
     "partner",
     "partner",
   ]);
+});
+
+test("a fruit that is half of a pear names the other half, of the other kind", () => {
+  const inbox = toFruitInbox({
+    fruit: {
+      ...orange,
+      pairedWith: "fruit:apple_new",
+      pairedAt: "2026-12-14T04:00:00Z",
+    },
+    counts: { total: 1, asArrival: 0 },
+    pairs: {
+      pairs: 3,
+      asCandidate: 3,
+      asBestOfNewcomer: 2,
+      bestScore: 1,
+      toAnswer: 0,
+    },
+    window: pageWindow(1, 1, INBOX_PAGE_SIZE),
+    entries: [row()],
+    edges: [{
+      in: "fruit:apple_new",
+      out: "fruit:seed_orange_12",
+      toldAt: "2026-12-14T03:22:07Z",
+      appleDecision: "accepted",
+      orangeDecision: "accepted",
+      status: "paired",
+      closedAt: "2026-12-14T04:00:00Z",
+      applePairedWith: "fruit:seed_orange_12",
+      orangePairedWith: "fruit:apple_new",
+    }],
+  });
+  assert.deepEqual(inbox.pairedWith, { id: "fruit:apple_new", type: "apple" });
+  assert.equal(inbox.pairedAt, "2026-12-14T04:00:00Z");
+  assert.equal(inbox.entries[0].pair?.status, "paired");
+  assert.equal(inbox.entries[0].pair?.mine, "accepted");
+});
+
+test("open matches a fruit has not answered are counted for it", () => {
+  const inbox = toFruitInbox({
+    fruit: orange,
+    counts: { total: 2, asArrival: 0 },
+    pairs: {
+      pairs: 4,
+      asCandidate: 4,
+      asBestOfNewcomer: 2,
+      bestScore: 1,
+      toAnswer: 2,
+    },
+    window: pageWindow(2, 1, INBOX_PAGE_SIZE),
+    entries: [],
+  });
+  assert.equal(inbox.toAnswer, 2);
 });
 
 test("a fruit nobody wrote to and nobody was paired with gives zeros, not NaN", () => {

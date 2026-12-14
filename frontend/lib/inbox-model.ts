@@ -5,6 +5,11 @@
  * The queries that produce these rows live in lib/server/queries.ts.
  */
 import {
+  findToldEdge,
+  type RawToldEdge,
+  toPairView,
+} from "./answers-model.ts";
+import {
   numberOrNull,
   type RawFruit,
   toLlm,
@@ -37,10 +42,19 @@ export interface RawInboxCounts {
   asArrival: number;
 }
 
+/** The fruit of a fruit page: a stored fruit plus when it arrived and its pear. */
+export type RawInboxFruit = RawFruit & {
+  createdAt: string;
+  pairedWith?: string | null;
+  pairedAt?: string | null;
+};
+
 export interface RawPairCounts {
   pairs: number;
   asCandidate: number;
   asBestOfNewcomer: number;
+  /** Open matches this fruit has not answered; absent before answers existed. */
+  toAnswer?: number | null;
   /** Absent (or not a finite number) when the fruit is in no pair. */
   bestScore?: number | null;
 }
@@ -112,37 +126,52 @@ export function toInboxSummary(row: RawInboxSummary): InboxSummary {
  * arrived was told its matches, and that message was produced as `llm`; its
  * best partner was told about the newcomer, produced as `partnerLlm`.
  */
-export function toInboxEntry(fruitId: string, row: RawInboxEntry): InboxEntry {
+export function toInboxEntry(
+  fruitId: string,
+  row: RawInboxEntry,
+  /** The told edges between this fruit and the counterparts on the page. */
+  edges: RawToldEdge[] = [],
+): InboxEntry {
   const isArrival = row.arrivalId === fruitId;
   const partnerId = row.partnerId ?? null;
+  const counterpart = isArrival
+    ? (partnerId === null
+      ? null
+      : { id: partnerId, type: otherType(row.arrivalType) })
+    : { id: row.arrivalId, type: row.arrivalType };
+  const edge = counterpart && findToldEdge(edges, fruitId, counterpart.id);
   return {
     id: row.id,
     createdAt: row.createdAt,
     content: row.content,
     conversationId: row.conversationId,
     reason: isArrival ? "arrival" : "partner",
-    counterpart: isArrival
-      ? (partnerId === null
-        ? null
-        : { id: partnerId, type: otherType(row.arrivalType) })
-      : { id: row.arrivalId, type: row.arrivalType },
+    counterpart,
     topScore: numberOrNull(row.topScore),
     matchCount: row.matchCount,
     llm: toLlm(isArrival ? row.llm : row.partnerLlm),
+    pair: edge ? toPairView(fruitId, edge) : null,
   };
 }
 
 export function toFruitInbox(raw: {
-  fruit: RawFruit & { createdAt: string };
+  fruit: RawInboxFruit;
   counts: RawInboxCounts | undefined;
   pairs: RawPairCounts | undefined;
   window: PageWindow;
   entries: RawInboxEntry[];
+  edges?: RawToldEdge[];
 }): FruitInbox {
   const total = raw.counts?.total ?? 0;
   const asArrival = raw.counts?.asArrival ?? 0;
+  const pairedWith = raw.fruit.pairedWith ?? null;
   return {
     fruit: { ...toProfile(raw.fruit), createdAt: raw.fruit.createdAt },
+    pairedWith: pairedWith === null
+      ? null
+      : { id: pairedWith, type: otherType(raw.fruit.type) },
+    pairedAt: raw.fruit.pairedAt ?? null,
+    toAnswer: raw.pairs?.toAnswer ?? 0,
     total,
     asArrival,
     asPartner: total - asArrival,
@@ -155,6 +184,8 @@ export function toFruitInbox(raw: {
     page: raw.window.page,
     pageCount: raw.window.pageCount,
     pageSize: INBOX_PAGE_SIZE,
-    entries: raw.entries.map((row) => toInboxEntry(raw.fruit.id, row)),
+    entries: raw.entries.map((row) =>
+      toInboxEntry(raw.fruit.id, row, raw.edges ?? [])
+    ),
   };
 }

@@ -16,6 +16,8 @@ import type {
   CriterionOutcome,
   CriterionResult,
   FruitSource,
+  MatchDecision,
+  MatchStatus,
   MessageKind,
   MessageRole,
 } from "../../supabase/functions/_shared/domain.ts";
@@ -28,6 +30,8 @@ export type {
   FruitPreferences,
   FruitSource,
   FruitType,
+  MatchDecision,
+  MatchStatus,
   MessageKind,
   MessageRole,
   ShineFactor,
@@ -72,11 +76,33 @@ export interface ConversationMessage {
   recipientId: string | null;
 }
 
+/**
+ * What the two fruits of a pair have answered. Only a pair both were told
+ * about can be answered: open until both said yes (a pear), one said no, or
+ * one of them became a pear with someone else (withdrawn).
+ */
+export interface PairAnswers {
+  status: MatchStatus;
+  apple: MatchDecision | null;
+  orange: MatchDecision | null;
+  toldAt: string;
+  closedAt: string | null;
+}
+
+/** One row of "Matches and their answers" on the dashboard. */
+export interface ToldPair extends PairAnswers {
+  appleId: string;
+  orangeId: string;
+  mutualScore: number;
+}
+
 /** A proposed partner, seen from the fruit the conversation is about. */
 export interface ConversationMatch {
   rank: number;
   partner: FruitProfile;
   mutualScore: number;
+  /** Null for a proposal only the arriving fruit was shown: nothing to answer. */
+  answers: PairAnswers | null;
   /** How well the partner satisfies the fruit's wishes. */
   fruitLikesPartner: { score: number; criteria: CriterionResult[] };
   /** How well the fruit satisfies the partner's wishes. */
@@ -124,6 +150,19 @@ export interface InboxSummary {
   latestAt: string;
 }
 
+/** A pair both fruits were told about, as one of the two sees it. */
+export interface PairView {
+  status: MatchStatus;
+  mine: MatchDecision | null;
+  theirs: MatchDecision | null;
+  closedAt: string | null;
+  /**
+   * For a withdrawn pair: which of the two became a pear with someone else,
+   * and with whom. Null when that cannot be told from the data.
+   */
+  withdrawnBy: { who: "this" | "other"; pairedWithId: string } | null;
+}
+
 /** One message the matchmaker wrote to a fruit. */
 export interface InboxEntry {
   id: string;
@@ -146,11 +185,21 @@ export interface InboxEntry {
   matchCount: number;
   /** How this message was produced. */
   llm: ConversationLlm;
+  /**
+   * The match this message is about, and what was answered. Null when nobody
+   * else was told, so there is nothing to answer.
+   */
+  pair: PairView | null;
 }
 
 /** A fruit's own page: who it is, and everything the matchmaker told it. */
 export interface FruitInbox {
   fruit: FruitProfile & { createdAt: string };
+  /** The other half of its pear; a fruit with one has left the pool. */
+  pairedWith: { id: string; type: FruitType } | null;
+  pairedAt: string | null;
+  /** Open matches this fruit has not answered yet. */
+  toAnswer: number;
   /** Messages addressed to this fruit, over all pages. */
   total: number;
   /** Of those: about its own arrival / as the best match of a newcomer. */
@@ -213,12 +262,26 @@ export interface TopPear {
 }
 
 export interface DashboardMetrics {
+  /** Every fruit there is; `available` are the ones not part of a pear. */
   pool: {
     apples: number;
     oranges: number;
     seed: number;
     generated: number;
     total: number;
+    available: { apples: number; oranges: number; total: number };
+  };
+  /** Over the matches both fruits were told about. */
+  answers: {
+    told: number;
+    /** Both said yes. */
+    pears: number;
+    declined: number;
+    withdrawn: number;
+    open: number;
+    /** Single answers given, by either fruit. */
+    yes: number;
+    no: number;
   };
   conversations: number;
   proposals: number;
@@ -260,4 +323,6 @@ export interface DashboardData {
   conversations: ConversationSummary[];
   /** The fruits the matchmaker wrote to most. */
   inboxes: InboxSummary[];
+  /** The latest matches both fruits were told about, with their answers. */
+  toldPairs: ToldPair[];
 }

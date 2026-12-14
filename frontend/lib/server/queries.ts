@@ -2,10 +2,14 @@ import "server-only";
 import type { Effect } from "effect";
 import { StringRecordId, type Surreal } from "surrealdb";
 import {
+  type RawToldEdge,
+  type RawToldPair,
+  toToldPair,
+} from "../answers-model";
+import {
   buildMetrics,
   type RawConversation,
   type RawEdge,
-  type RawFruit,
   type RawMessage,
   type RawMetrics,
   type RawSummaryRow,
@@ -18,6 +22,7 @@ import {
   pageWindow,
   type RawInboxCounts,
   type RawInboxEntry,
+  type RawInboxFruit,
   type RawInboxSummary,
   type RawPairCounts,
   toFruitInbox,
@@ -33,8 +38,9 @@ import { type ConfigError, type DatabaseError, withReadOnlyDb } from "./surreal"
  * The statements are positional: the tuple type below must stay in step.
  */
 const DASHBOARD_QUERY = /* surql */ `
-  -- 0 pool
-  SELECT type, source, count() AS total FROM fruit GROUP BY type, source;
+  -- 0 every fruit, and how many of them are part of a pear (out of the pool)
+  SELECT type, source, count() AS total, count(pairedWith != NONE) AS paired
+    FROM fruit GROUP BY type, source;
 
   -- 1 conversations
   SELECT count() AS conversations,
@@ -116,6 +122,22 @@ const DASHBOARD_QUERY = /* surql */ `
     GROUP BY fruitId, type
     ORDER BY messages DESC, latestAt DESC
     LIMIT 8;
+
+  -- 13 answers, over the matches both fruits were told about
+  SELECT count() AS told,
+         count(status = 'paired') AS pears,
+         count(status = 'declined') AS declined,
+         count(status = 'withdrawn') AS withdrawn,
+         count(status = NONE) AS open,
+         count(appleDecision = 'accepted') + count(orangeDecision = 'accepted') AS yes,
+         count(appleDecision = 'declined') + count(orangeDecision = 'declined') AS no
+    FROM matched_with WHERE toldAt != NONE GROUP ALL;
+
+  -- 14 the latest of those matches, with what each fruit answered
+  SELECT in AS appleId, out AS orangeId, mutualScore, toldAt,
+         appleDecision, orangeDecision, status, closedAt
+    FROM matched_with WHERE toldAt != NONE
+    ORDER BY toldAt DESC LIMIT 10;
 `;
 
 type DashboardRows = [
@@ -132,6 +154,8 @@ type DashboardRows = [
   RawSummaryRow[],
   NonNullable<RawMetrics["partners"]>[],
   RawInboxSummary[],
+  NonNullable<RawMetrics["answers"]>[],
+  RawToldPair[],
 ];
 
 async function queryDashboard(db: Surreal): Promise<DashboardData> {
@@ -149,6 +173,8 @@ async function queryDashboard(db: Surreal): Promise<DashboardData> {
     list,
     partners,
     inboxes,
+    answers,
+    toldPairs,
   ] = await db
     .query<DashboardRows>(DASHBOARD_QUERY, { great: GREAT_PEAR_THRESHOLD })
     .json() as unknown as DashboardRows;
@@ -166,9 +192,14 @@ async function queryDashboard(db: Surreal): Promise<DashboardData> {
       topPears,
       matchedFruits,
       partners: partners[0],
+      answers: answers[0],
     }),
     conversations: list.map(toConversationSummary),
     inboxes: inboxes.map(toInboxSummary),
+    toldPairs: toldPairs.flatMap((row) => {
+      const pair = toToldPair(row);
+      return pair ? [pair] : [];
+    }),
   };
 }
 
@@ -179,6 +210,7 @@ const CONVERSATION_QUERY = /* surql */ `
     WHERE conversation = $id ORDER BY seq;
   -- The proposals of THIS run: edges the fruit itself initiated.
   SELECT rank, mutualScore, appleToOrangeScore, orangeToAppleScore, breakdown,
+         toldAt, appleDecision, orangeDecision, status, closedAt,
          in.{ id, type, source, attributes, preferences, communication } AS apple,
          out.{ id, type, source, attributes, preferences, communication } AS orange
     FROM matched_with
@@ -236,7 +268,8 @@ export const loadDashboardPage = (
 
 /** Who the fruit is, how much it was told, and how often it was proposed. */
 const FRUIT_HEAD_QUERY = /* surql */ `
-  LET $f = (SELECT id, type, source, attributes, preferences, communication, createdAt
+  LET $f = (SELECT id, type, source, attributes, preferences, communication, createdAt,
+                   pairedWith, pairedAt
               FROM ONLY $id);
   RETURN $f;
 
@@ -249,13 +282,17 @@ const FRUIT_HEAD_QUERY = /* surql */ `
   SELECT count() AS pairs,
          count(initiatedBy != $f.type) AS asCandidate,
          count(rank = 1 AND initiatedBy != $f.type) AS asBestOfNewcomer,
-         math::max(mutualScore) AS bestScore
+         math::max(mutualScore) AS bestScore,
+         -- Open matches both were told about that this fruit has not answered.
+         count(toldAt != NONE AND status = NONE AND (
+           (in = $id AND appleDecision = NONE) OR (out = $id AND orangeDecision = NONE)
+         )) AS toAnswer
     FROM matched_with WHERE in = $id OR out = $id GROUP ALL;
 `;
 
 type FruitHeadRows = [
   null,
-  (RawFruit & { createdAt: string }) | null | undefined,
+  RawInboxFruit | null | undefined,
   RawInboxCounts[],
   RawPairCounts[],
 ];
@@ -274,6 +311,18 @@ const FRUIT_ENTRIES_QUERY = /* surql */ `
     FROM message WHERE recipient = $id
     ORDER BY createdAt DESC
     LIMIT $limit START $start;
+`;
+
+/**
+ * What the fruit and the other fruits named on this page have answered: the
+ * told edges between them, with whom each end is a pear with today.
+ */
+const FRUIT_ANSWERS_QUERY = /* surql */ `
+  SELECT in, out, toldAt, appleDecision, orangeDecision, status, closedAt,
+         in.pairedWith AS applePairedWith, out.pairedWith AS orangePairedWith
+    FROM matched_with
+    WHERE toldAt != NONE
+      AND ((in = $id AND out INSIDE $others) OR (out = $id AND in INSIDE $others));
 `;
 
 /**
@@ -303,11 +352,28 @@ export const loadFruitInbox = (
       })
       .json() as unknown as [RawInboxEntry[]])[0];
 
+    // One more lookup for the matches these messages are about.
+    const fruitId = `fruit:${key}`;
+    const others = [
+      ...new Set(entries.flatMap((entry) =>
+        entry.arrivalId === fruitId
+          ? (entry.partnerId ? [entry.partnerId] : [])
+          : [entry.arrivalId]
+      )),
+    ];
+    const edges = others.length === 0 ? [] : (await db
+      .query<[RawToldEdge[]]>(FRUIT_ANSWERS_QUERY, {
+        id,
+        others: others.map((other) => new StringRecordId(other)),
+      })
+      .json() as unknown as [RawToldEdge[]])[0];
+
     return toFruitInbox({
       fruit,
       counts: counts[0],
       pairs: pairs[0],
       window,
       entries,
+      edges,
     });
   });

@@ -1,4 +1,5 @@
 import {
+  countOf,
   formatCompact,
   formatDuration,
   formatPercent,
@@ -29,7 +30,9 @@ export function StatTile({ label, value, note }: StatTileProps) {
  * matchmaking works, and its note defines the number.
  */
 export function KpiRow({ metrics }: { metrics: DashboardMetrics }) {
-  const { lift, llm, coverage, partners } = metrics;
+  const { lift, llm, coverage, partners, answers, pool } = metrics;
+  const given = answers.yes + answers.no;
+  const left = pool.total - pool.available.total;
   const threshold = percent(GREAT_PEAR_THRESHOLD);
   const liftPoints = lift ? percent(lift.meanBest) - percent(lift.meanPool) : null;
 
@@ -92,6 +95,35 @@ export function KpiRow({ metrics }: { metrics: DashboardMetrics }) {
           } out. ${llm.template} used the template. ${partners.told} best ${
             partners.told === 1 ? "partner was" : "partners were"
           } told as well (${partners.byModel} by the model).`}
+      />
+      <StatTile
+        label="Pears made"
+        value={answers.told === 0 ? "—" : `${answers.pears} of ${answers.told}`}
+        note={answers.told === 0
+          ? "Matches both fruits were told about and both said yes to."
+          : `Matches where both fruits said yes, out of the ${answers.told} they were told about. ${answers.open} still open, ${answers.declined} declined, ${answers.withdrawn} withdrawn because a fruit became a pear with someone else.`}
+      />
+      <StatTile
+        label="Answers that were a yes"
+        value={given === 0 ? "—" : formatPercent(answers.yes / given)}
+        note={given === 0
+          ? "No fruit has answered a match yet. Each fruit accepts or declines on its own page."
+          : `${answers.yes} yes and ${answers.no} no so far. A match takes a yes from both fruits; one no closes it.`}
+      />
+      <StatTile
+        label="Still in the pool"
+        value={pool.total === 0 ? "—" : `${pool.available.total} of ${pool.total}`}
+        note={pool.total === 0
+          ? "Fruits that can still be proposed to a new arrival."
+          : `${countOf(pool.available.apples, "apple")} and ${
+            countOf(pool.available.oranges, "orange")
+          } can still be proposed. ${
+            left === 0
+              ? "No fruit has left as a pear yet."
+              : `${countOf(left, "fruit")} left as ${
+                countOf(answers.pears, "pear")
+              }.`
+          }`}
       />
     </dl>
   );

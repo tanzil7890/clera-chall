@@ -8,6 +8,8 @@ import type {
   FruitAttributes,
   FruitPreferences,
   FruitType,
+  MatchDecision,
+  MatchStatus,
   ShineFactor,
 } from "./types.ts";
 
@@ -54,6 +56,30 @@ export const OUTCOME_ICONS: Record<CriterionOutcome, string> = {
   partial: "◐",
   unknown: "?",
   unmet: "✕",
+};
+
+/** How a single answer is said on screen; null is "no answer yet". */
+export function decisionWord(decision: MatchDecision | null): string {
+  return decision === "accepted"
+    ? "yes"
+    : decision === "declined"
+    ? "no"
+    : "not yet";
+}
+
+export const STATUS_LABELS: Record<MatchStatus, string> = {
+  open: "Open",
+  paired: "A pear",
+  declined: "Declined",
+  withdrawn: "Withdrawn",
+};
+
+/** Paired with the label everywhere, so a status is never colour alone. */
+export const STATUS_ICONS: Record<MatchStatus, string> = {
+  open: "…",
+  paired: "🍐",
+  declined: "✕",
+  withdrawn: "↩",
 };
 
 export function fruitEmoji(type: FruitType): string {
@@ -118,9 +144,13 @@ export function describeAuthor(
     : `built-in template${llm.fallbackReason ? ` (${llm.fallbackReason})` : ""}`;
 }
 
-/** 1 → "1 message"; 3 → "3 messages" */
-export function countOf(count: number, singular: string): string {
-  return `${count.toLocaleString("en-US")} ${singular}${count === 1 ? "" : "s"}`;
+/** 1 → "1 message"; 3 → "3 messages"; (2, "match", "matches") → "2 matches" */
+export function countOf(
+  count: number,
+  singular: string,
+  plural = `${singular}s`,
+): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? singular : plural}`;
 }
 
 /** 55554 → "55.6K" */

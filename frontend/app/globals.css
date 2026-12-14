@@ -159,6 +159,12 @@ body {
   border-color: var(--color-muted);
 }
 
+/* For a button inside a card, next to text. */
+.btn-sm {
+  padding: 0.375rem 0.875rem;
+  font-size: 0.8125rem;
+}
+
 /* Text Colors */
 .text-muted {
   color: var(--color-muted);

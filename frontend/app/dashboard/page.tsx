@@ -12,6 +12,7 @@ import { InboxList } from "./components/inbox-list";
 import { KpiRow } from "./components/kpi-row";
 import { NewConversation } from "./components/new-conversation";
 import { RefreshButton } from "./components/refresh-button";
+import { ToldPairs } from "./components/told-pairs";
 import { getDashboardData } from "./loader";
 
 /**
@@ -35,7 +36,8 @@ async function DashboardContent({
     return <DataError kind={load.kind} message={load.message} />;
   }
 
-  const { metrics, conversations, inboxes, activeConversation } = load.data;
+  const { metrics, conversations, inboxes, toldPairs, activeConversation } =
+    load.data;
   const { pool } = metrics;
 
   return (
@@ -93,8 +95,9 @@ async function DashboardContent({
               Is the matching any good?
             </h2>
             <p className="mt-1 text-sm text-muted">
-              {pool.apples} apples and {pool.oranges} oranges in the pool (
-              {pool.seed} from the seed file, {pool.generated} arrived) ·{" "}
+              {pool.apples} apples and {pool.oranges} oranges (
+              {pool.seed} from the seed file, {pool.generated} arrived),{" "}
+              {pool.available.total} of them in the pool ·{" "}
               {metrics.conversations} conversations · {metrics.proposals}{" "}
               proposed pairs
             </p>
@@ -102,6 +105,11 @@ async function DashboardContent({
           <RefreshButton />
         </div>
         <KpiRow metrics={metrics} />
+      </section>
+
+      {/* 3. What the fruits said to their matches. */}
+      <section className="mb-10">
+        <ToldPairs pairs={toldPairs} />
       </section>
 
       <section className="mb-10 grid grid-cols-1 gap-6 xl:grid-cols-2">
@@ -126,7 +134,7 @@ function DashboardSkeleton() {
         <div className="card h-64" />
       </div>
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {Array.from({ length: 6 }).map((_, index) => (
+        {Array.from({ length: 9 }).map((_, index) => (
           <div key={index} className="metric-card h-32" />
         ))}
       </div>
