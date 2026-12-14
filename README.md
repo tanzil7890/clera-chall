@@ -80,7 +80,7 @@ Requires Docker, pnpm and Deno 2.
 
 ```bash
 # One-time: environment files (from project root)
-cp .env.example .env                                         # then change the two passwords
+cp .env.example .env                                         # then change the three passwords
 cp supabase/functions/.env.example supabase/functions/.env   # same SURREAL_PASS; add ANTHROPIC_API_KEY
 
 # Start SurrealDB, then create the schema and load the 40 seed fruits
@@ -113,19 +113,29 @@ cd frontend
 # Install dependencies
 pnpm install
 
+# One-time: environment file. Set SURREAL_DASHBOARD_PASS to the value in the root .env
+cp .env.example .env.local
+
 # Start the development server
 pnpm dev
+
+# Tests, type-check, lint
+pnpm test && pnpm typecheck && pnpm lint
 ```
 
-The frontend will be available at `http://localhost:3000`. The dashboard is at `/dashboard`.
+The frontend will be available at `http://localhost:3000`. The dashboard is at `/dashboard`. It needs SurrealDB running (`pnpm db:up`, `pnpm db:setup`) and, to start new conversations, the edge functions (`pnpm functions:serve`).
 
 ### Visualization
 
 To tie it all together, you will create a visualization (you may choose the medium) of this flow. In other words, it should be possible for us to "start a new conversation" and visualize the resulting "conversation".
 
+✅ *Implemented:* on the dashboard, **New apple** and **New orange** start a conversation. It is then replayed step by step as the exchange it was: the fruit introduces itself and says what it wants, the system stores it and compares it with the whole pool, every proposed partner is shown with its score and the outcome of each wish on both sides, and the matchmaker (the LLM) answers. Every conversation has its own URL and can be reopened from the list.
+
 ### Metrics & Analytics
 
 Our goal is to match as best we can, but how do I know if our solution is any good? You tell me! In the frontend application, include an admin dashboard with metrics that you can track and help convince me that the system is performing well and we are creating great pears.
+
+✅ *Implemented:* the dashboard reads everything from SurrealDB on each load. The headline is the **great-pear rate** (arrivals whose best match scores 80% or more), and next to it the number that keeps it honest: the **best match against the pool average**, i.e. how much better the proposed partner is than a random one. Further views show the distribution of best matches, the balance between the two sides of a pair, which kinds of wishes go unmet, how many fruits are never proposed to anyone, and how often and how fast the LLM answers. Each number has its definition printed beside it.
 
 ## Hard Requirements
 
@@ -150,10 +160,16 @@ Our goal is to match as best we can, but how do I know if our solution is any go
 Root
 ├── frontend/                          # Next.js application
 │   ├── app/
-│   │   ├── dashboard/                 # Admin dashboard with metrics
+│   │   ├── api/conversations/         # POST: start a new conversation
+│   │   ├── dashboard/                 # Dashboard: conversations and metrics
+│   │   │   ├── page.tsx, loader.ts
+│   │   │   └── components/            # Conversation view, charts, stat tiles
 │   │   └── page.tsx                   # Main entry point
 │   └── lib/
-│       ├── store.ts                   # Zustand state management
+│       ├── server/                    # Read-only SurrealDB access, edge-function call
+│       ├── dashboard-model.ts         # Database rows -> metrics (pure, tested)
+│       ├── format.ts, types.ts        # Display formatting, shared types
+│       ├── store.ts                   # Zustand: browser-only state
 │       └── utils.ts                   # Utility functions
 │
 ├── supabase/
@@ -179,7 +195,7 @@ Root
 │           └── deno.json
 │
 ├── surrealdb/
-│   ├── migrations/001_init.surql      # Database schema
+│   ├── migrations/                    # Database schema (001 init, 002 pool baseline)
 │   ├── setup.ts                       # Bootstrap, migrate and seed (pnpm db:setup)
 │   └── deno.json
 │

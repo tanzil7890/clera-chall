@@ -1,4 +1,4 @@
-# Implementation Guide — Task Flow Steps 3, 4 and 5
+# Implementation Guide — Task Flow Steps 3, 4 and 5, and the Dashboard
 
 Store the fruit in SurrealDB → match it → communicate the result through an LLM.
 
@@ -24,6 +24,7 @@ This guide takes the scaffold from "steps 1–2 work, steps 3–5 are TODO" to a
    - [Phase 5 — Step 5: LLM narration](#phase-5--step-5-llm-narration)
    - [Phase 6 — Wire up and switch over](#phase-6--wire-up-and-switch-over)
    - [Phase 7 — Prove it and document it](#phase-7--prove-it-and-document-it)
+   - [Phase 8 — Conversation visualization and dashboard metrics](#phase-8--conversation-visualization-and-dashboard-metrics)
 7. [Troubleshooting](#7-troubleshooting)
 8. [Roadmap: the parts that come next](#8-roadmap-the-parts-that-come-next)
 9. [Reference](#9-reference)
@@ -42,8 +43,9 @@ Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds t
 | [5 — Step 5: LLM narration](#phase-5--step-5-llm-narration) | ✅ Done | `cca48c8` | 48 tests pass; `functions:check` exits 0; narrator verified against a local mock of the LLM API; conversation store verified on a live database; endpoints unchanged |
 | [6 — Wire up and switch over](#phase-6--wire-up-and-switch-over) | ✅ Done | `3a2e9e2` | 52 tests pass; `functions:check` exits 0; both endpoints return the full pipeline response with 200 through `pnpm functions:serve`; fruits, edges, conversations and messages are in SurrealDB |
 | [7 — Prove it and document it](#phase-7--prove-it-and-document-it) | ✅ Done | `05e06ee` + the commit that adds this row | Real model answers (`llm.used: true`, `claude-opus-5-5`); every message checked against its data; three failure drills pass; 52 tests, `functions:check`, frontend lint and build pass; README updated |
+| [8 — Visualization and dashboard metrics](#phase-8--conversation-visualization-and-dashboard-metrics) | ✅ Done | `e6a038d`, `c07b6db`, `22fc2b0` | "New apple" / "New orange" start a conversation that is replayed step by step; six metric tiles and four charts read from SurrealDB; 54 backend and 17 frontend tests; lint, type-check and production build pass; 31 browser checks and 16 failure checks pass |
 
-README status after Phase 7 — **all task-flow steps are implemented and live**:
+README status after Phase 8 — **every task-flow step and all three hard requirements are implemented**:
 
 | README item | Status |
 | --- | --- |
@@ -56,9 +58,11 @@ The endpoints now return the full response described in [section 2](#2-what-you-
 
 `README.md` now shows steps 3–5 as implemented, with the new run commands and file structure.
 
-Hard requirements from the README: data loaded into and queried from SurrealDB ✅; results communicated through an LLM ✅; **the visualization of the communication is not built yet** — it is the next part (section 8). The conversation data it needs is already being recorded.
+Hard requirements from the README: data loaded into and queried from SurrealDB ✅; the communication between the system and the fruits visualized ✅ (Phase 8); results communicated through an LLM ✅. The admin dashboard with metrics is also in place (Phase 8).
 
-Data note: verifying Phases 6 and 7 through the real endpoints added 21 generated fruits (10 apples, 11 oranges), 102 edges and 21 conversations with 105 messages to the local database, next to the 40 seed fruits. 16 of those conversations were written by the model, 5 by the template. To start again from the seed data only: `docker compose down -v && pnpm db:up && pnpm db:setup` (this deletes everything in the local database).
+Current test counts: 54 backend tests (`pnpm functions:test`), 17 frontend tests (`cd frontend && pnpm test`).
+
+Data note: verification through the real endpoints and the dashboard has added 27 generated fruits (13 apples, 14 oranges), 132 edges and 27 conversations with 135 messages to the local database, next to the 40 seed fruits. 22 conversations were written by the model, 5 by the template. Only the 6 newest conversations carry the pool baseline introduced in Phase 8.
 
 ---
 
@@ -263,7 +267,7 @@ Each of these was hit while verifying this guide. The phases are written to avoi
     │   ├── deno.json                     EDIT  Phase 2
     │   └── index.ts                      EDIT  Phase 6 (the switch-over)
     └── _shared/
-        ├── generateFruit.ts              UNTOUCHED
+        ├── generateFruit.ts              UNTOUCHED until Phase 8 (one fix, see there)
         ├── generateFruit.test.ts         UNTOUCHED
         ├── deno.json                     EDIT  Phase 2
         ├── domain.ts                     NEW   types + ports
@@ -286,7 +290,7 @@ Each of these was hit while verifying this guide. The phases are written to avoi
         └── llm/narrator.ts               NEW   step 5
 ```
 
-Not touched at all: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit.ts` and its 24 tests.
+Not touched in Phases 0–7: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit.ts` and its 24 tests. Phase 8 builds the frontend and fixes one fault in `generateFruit.ts`; its file list is in that phase.
 
 ---
 
@@ -423,6 +427,11 @@ SURREAL_DATABASE=matchmaking
 # Must match supabase/functions/.env.
 SURREAL_USER=matchmaker_app
 SURREAL_PASS=change-me-app
+
+# Read-only user that setup.ts creates for the dashboard.
+# Must match frontend/.env.local.
+SURREAL_DASHBOARD_USER=matchmaker_dashboard
+SURREAL_DASHBOARD_PASS=change-me-dashboard
 
 # Optional: where setup.ts reaches SurrealDB from your machine.
 # SURREAL_ADMIN_URL=http://127.0.0.1:8000
@@ -674,6 +683,8 @@ export interface NewConversation {
   candidatesConsidered: number;
   matchCount: number;
   topScore: number | null;
+  /** Mean mutual score over every candidate considered; null for an empty pool. */
+  poolMeanScore: number | null;
   algorithmVersion: string;
   durationMs: number;
   llm: LlmUsage;
@@ -1221,8 +1232,9 @@ export function createFruitStore(db: Surreal): FruitStore {
  *   pnpm db:setup            # everything
  *   pnpm db:setup --no-seed  # schema only
  *
- * Runs as the SurrealDB root user (admin work). The edge functions never use
- * root: they sign in as the database-level user this script creates.
+ * Runs as the SurrealDB root user (admin work). Nothing else uses root: the
+ * edge functions sign in as the database-level editor this script creates,
+ * and the dashboard as the read-only viewer.
  */
 import { RecordId, Surreal } from "surrealdb";
 import {
@@ -1255,6 +1267,18 @@ const namespace = safe("SURREAL_NAMESPACE", env("SURREAL_NAMESPACE"));
 const database = safe("SURREAL_DATABASE", env("SURREAL_DATABASE"));
 const appUser = safe("SURREAL_USER", env("SURREAL_USER"));
 const appPass = safe("SURREAL_PASS", env("SURREAL_PASS"));
+const dashboardUser = safe(
+  "SURREAL_DASHBOARD_USER",
+  env("SURREAL_DASHBOARD_USER"),
+);
+const dashboardPass = safe(
+  "SURREAL_DASHBOARD_PASS",
+  env("SURREAL_DASHBOARD_PASS"),
+);
+if (dashboardUser === appUser) {
+  // OVERWRITE below would silently turn the app user into a read-only one.
+  throw new Error("SURREAL_DASHBOARD_USER must differ from SURREAL_USER");
+}
 
 const db = new Surreal();
 await db.connect(url, {
@@ -1276,6 +1300,11 @@ try {
   console.log(
     `✓ namespace "${namespace}", database "${database}", user "${appUser}"`,
   );
+  // The dashboard only reads, so it gets a user that cannot write.
+  await db.query(
+    `DEFINE USER OVERWRITE \`${dashboardUser}\` ON DATABASE PASSWORD '${dashboardPass}' ROLES VIEWER;`,
+  );
+  console.log(`✓ read-only user "${dashboardUser}"`);
 
   // 2. Migrate: apply each surrealdb/migrations/*.surql once, in name order.
   await db.query(`
@@ -1327,7 +1356,7 @@ try {
         "SELECT type, count() AS total FROM fruit GROUP BY type ORDER BY type",
       )
       .json();
-    console.log("✓ seed loaded:", JSON.stringify(counts));
+    console.log("✓ seed loaded; pool now:", JSON.stringify(counts));
   }
 } finally {
   await db.close();
@@ -1340,7 +1369,7 @@ try {
    - **Seed** gives the fruits stable ids (`fruit:seed_apple_01` … `fruit:seed_orange_20`) and skips the ones that exist, so their generated self-descriptions do not change between runs.
    - `DEFINE USER … PASSWORD` accepts only a string literal, not a parameter. That is the one place a value is interpolated, and why `safe()` restricts the characters.
 
-4. Run it:
+4. Run it. (The output below is what the script prints since Phase 8, which added the read-only user and a second migration.)
 
    ```bash
    pnpm db:setup
@@ -1348,8 +1377,10 @@ try {
 
    ```
    ✓ namespace "clera", database "matchmaking", user "matchmaker_app"
+   ✓ read-only user "matchmaker_dashboard"
    ✓ 001_init.surql applied
-   ✓ seed loaded: [{"total":20,"type":"apple"},{"total":20,"type":"orange"}]
+   ✓ 002_pool_baseline.surql applied
+   ✓ seed loaded; pool now: [{"total":20,"type":"apple"},{"total":20,"type":"orange"}]
    ```
 
 ### Gate
@@ -2338,7 +2369,8 @@ import { newRecordKey, type Surreal } from "./client.ts";
 export function createConversationStore(db: Surreal): ConversationStore {
   return {
     async save(
-      { fruitId, messages, llm, topScore, ...summary }: NewConversation,
+      { fruitId, messages, llm, topScore, poolMeanScore, ...summary }:
+        NewConversation,
     ): Promise<string> {
       const key = newRecordKey("conv");
       // The schema uses option<...> for "not available", which is NONE in
@@ -2366,7 +2398,7 @@ export function createConversationStore(db: Surreal): ConversationStore {
           id: new RecordId("conversation", key),
           conversation: {
             ...summary,
-            ...withoutNulls({ topScore }),
+            ...withoutNulls({ topScore, poolMeanScore }),
             llm: withoutNulls(llm),
             fruit: new StringRecordId(fruitId),
           },
@@ -2529,6 +2561,8 @@ export interface PipelineResult {
   meta: {
     algorithmVersion: string;
     candidatesConsidered: number;
+    /** Mean mutual score over every candidate; null for an empty pool. */
+    poolMeanScore: number | null;
     durationMs: number;
   };
 }
@@ -2578,7 +2612,17 @@ export async function processIncomingFruit(
 
   // Step 4: match the fruit to potential partners.
   const candidates = await deps.fruits.listByType(oppositeType);
-  const matches = rankCandidates(fruit, candidates, { limit: deps.matchLimit });
+  // Every candidate is scored and the best `matchLimit` are proposed. The
+  // mean over all of them is what a random pairing would achieve: the
+  // baseline that shows whether the ranking adds anything.
+  const ranked = rankCandidates(fruit, candidates, {
+    limit: candidates.length,
+  });
+  const matches = ranked.slice(0, deps.matchLimit);
+  const poolMeanScore = ranked.length === 0 ? null : Math.round(
+    (ranked.reduce((sum, match) => sum + match.mutualScore, 0) /
+      ranked.length) * 10_000,
+  ) / 10_000;
   await deps.matches.saveAll(fruit, matches, ALGORITHM_VERSION);
 
   // Step 5: communicate the matching results via LLM.
@@ -2613,8 +2657,11 @@ export async function processIncomingFruit(
       seq: 4,
       role: "system",
       kind: "matching",
-      content:
-        `Compared with ${candidates.length} ${oppositeType}s; proposing ${matches.length}.`,
+      content: poolMeanScore === null
+        ? `Compared with ${candidates.length} ${oppositeType}s; proposing ${matches.length}.`
+        : `Compared with ${candidates.length} ${oppositeType}s (average compatibility ${
+          Math.round(poolMeanScore * 100)
+        }%); proposing ${matches.length}.`,
     },
     { seq: 5, role: "matchmaker", kind: "result", content: narration.message },
   ];
@@ -2624,6 +2671,7 @@ export async function processIncomingFruit(
     candidatesConsidered: candidates.length,
     matchCount: matches.length,
     topScore,
+    poolMeanScore,
     algorithmVersion: ALGORITHM_VERSION,
     durationMs,
     llm: narration.llm,
@@ -2640,6 +2688,7 @@ export async function processIncomingFruit(
     meta: {
       algorithmVersion: ALGORITHM_VERSION,
       candidatesConsidered: candidates.length,
+      poolMeanScore,
       durationMs,
     },
   };
@@ -2789,6 +2838,28 @@ Deno.test("runs the five steps in order and returns the full result", async () =
   assertEquals(typeof result.message, "string");
 });
 
+Deno.test("proposes the top N but takes the baseline over the whole pool", async () => {
+  const { deps, saved } = harness([
+    orange("fruit:wormy-1", true), // scores 0 for an apple that wants no worm
+    orange("fruit:clean", false), // scores 1
+    orange("fruit:wormy-2", true), // scores 0
+  ]);
+  deps.matchLimit = 1;
+  const result = await processIncomingFruit("apple", deps);
+
+  assertEquals(result.matches.map((match) => match.fruitId), ["fruit:clean"]);
+  assertEquals(saved.edges, 1);
+  assertEquals(result.meta.candidatesConsidered, 3);
+  // (0 + 1 + 0) / 3
+  assertEquals(result.meta.poolMeanScore, 0.3333);
+  assertEquals(saved.conversation!.poolMeanScore, 0.3333);
+  assertEquals(saved.conversation!.topScore, 1);
+  assertEquals(
+    saved.conversation!.messages[3].content,
+    "Compared with 3 oranges (average compatibility 33%); proposing 1.",
+  );
+});
+
 Deno.test("logs the conversation as five ordered messages ending with the result", async () => {
   const { deps, saved } = harness([orange("fruit:clean", false)]);
   const result = await processIncomingFruit("apple", deps);
@@ -2811,6 +2882,12 @@ Deno.test("an empty pool is a valid outcome, not an error", async () => {
   assertEquals(result.matches, []);
   assertEquals(saved.conversation!.matchCount, 0);
   assertEquals(saved.conversation!.topScore, null);
+  assertEquals(saved.conversation!.poolMeanScore, null);
+  assertEquals(result.meta.poolMeanScore, null);
+  assertEquals(
+    saved.conversation!.messages[3].content,
+    "Compared with 0 oranges; proposing 0.",
+  );
 });
 
 Deno.test("a storage failure propagates so the handler can return 500", async () => {
@@ -3116,6 +3193,177 @@ git add -A && git commit -m "docs: steps 3-5 implemented, update run instruction
 
 ---
 
+## Phase 8 — Conversation visualization and dashboard metrics
+
+> **Status: ✅ Done on 2026-12-13** — commits `e6a038d` (backend groundwork), `c07b6db` (generator fix), `22fc2b0` (dashboard) on `feat/steps-3-5`.
+> - README hard requirement 2 (visualize the communication) and the "Metrics & Analytics" section are implemented in `frontend/`.
+> - 54 backend tests and 17 frontend tests pass; `pnpm functions:check`, frontend `pnpm lint`, `pnpm typecheck` and `pnpm build` pass.
+> - Driven in a real browser (headless Chrome over its debugging protocol): 31 checks of the main flow, 16 failure checks, three viewport widths, light and dark. Details under [Verification record](#verification-record).
+
+This phase is written as a record of what was built and why, not as copy-paste steps: the code is in the repository, and the commits above are the diff.
+
+### What the dashboard does
+
+**Conversations.** Two buttons, "New apple" and "New orange", start a conversation. While the pipeline runs (about five seconds, most of it the language model), the panel says a fruit is arriving. Then the conversation is replayed in order, one entry every 0.7 s:
+
+1. the fruit introduces itself (its own words, with the recorded attributes one click away);
+2. the fruit says what it is looking for (with the recorded wishes one click away);
+3. the system stores it in SurrealDB;
+4. the system compares it with every fruit of the other kind, states what an average candidate scores, and lists the proposed partners: mutual score as a bar, both directions as figures, and every wish of both sides with its outcome;
+5. the matchmaker answers, labelled with the model and its response time, or as the template with the reason.
+
+The open conversation is named in the URL (`/dashboard?conversation=conversation:conv_…`), so it can be shared and survives a reload; a reloaded or older conversation is shown whole, not replayed. The 30 most recent conversations are listed beside it.
+
+**Is the matching any good?** Six tiles and four views, each with its definition printed next to the number:
+
+| Metric | Definition | Why it is there |
+| --- | --- | --- |
+| Great pears | Share of arrivals whose best match has a mutual score of 80% or higher | The headline: how often a fruit gets a strong match |
+| Best match vs. pool average | Mean best-match score minus the mean score of *all* candidates, over the same conversations | Without a baseline a high score could just mean every pairing scores high. This is what the ranking adds over a random pairing |
+| Average best match | Mean and median mutual score of the top proposal | Level, next to the rate |
+| Gap between the two sides | Mean absolute difference between the two directional scores, over all proposals | A match must work for both; a large gap means lopsided pairs |
+| Fruits with a proposal | Fruits that appear in at least one proposed pair | Whether some fruits are never proposed to anyone |
+| Told by the LLM | Conversations written by the model, with mean latency and tokens | Hard requirement 3, and its cost |
+| Best match per arrival (line) | Each arrival's best score and the pool average, in arrival order | The same comparison over time; a drop shows when the pool stops serving new arrivals |
+| How good is the best match? (histogram) | Arrivals by best score, in bands of 10 points | The shape behind the average |
+| Which wishes get met (rows) | Outcome of every wish checked in a proposed pair, per attribute | Where the pool runs short: stem and leaf wishes fail far more often than worm wishes |
+| Best pears so far (table) | Highest-scoring proposals; ties ordered by wishes actually checked | Concrete examples |
+
+Read these with the Phase 4 finding in mind: preferences are relaxed by design, so best-match scores cluster at 100%. The baseline tile and line are what show the ranking is doing work (currently 98% against 51% for an average candidate, over the 6 conversations that have a baseline).
+
+### How it is built
+
+```
+  browser
+    │  click "New apple"                    GET /dashboard?conversation=…
+    ▼                                             ▼
+  POST /api/conversations                   app/dashboard/page.tsx  (server component, dynamic)
+    │  (Next.js server)                           │
+    ▼                                             ▼
+  lib/server/functions.ts ─► edge function   app/dashboard/loader.ts
+                              (pipeline)          │
+                                                  ▼
+                                            lib/server/queries.ts ─► lib/server/surreal.ts ─► SurrealDB
+                                                  │                   (read-only VIEWER user)
+                                                  ▼
+                                            lib/dashboard-model.ts   (pure: rows → view models)
+```
+
+| Decision | Why |
+| --- | --- |
+| **SurrealDB is the only source of truth; the page reads it on every request** (`dynamic = "force-dynamic"`) | Nothing is copied into browser state, so nothing can go stale. After a new conversation the page navigates, which re-reads every number. |
+| **The dashboard signs in as a `VIEWER`** created by `pnpm db:setup` | It only reads. Even a faulty query cannot write: verified, a `CREATE` as that user is refused. |
+| **The browser never calls the edge function**; it calls `POST /api/conversations` on the Next.js server | The functions URL and key stay on the server, there is no CORS, and the route can refuse other origins (each call creates data and costs a model request). |
+| **One multi-statement query for all metrics; aggregation in the database** | One round trip per page load. `lib/dashboard-model.ts` only reshapes rows, which keeps it pure and testable. |
+| **Server code as Effects with typed errors and deadlines** (`ConfigError`, `DatabaseError`, `FunctionError`, `FunctionUnreachable`) | A failure becomes data. The page then explains what is wrong and how to fix it instead of showing an error page. The POST is deliberately not retried: it creates a fruit. |
+| **The Zustand store holds only browser state** (request in flight, which conversation to replay) | Server data in a client store would be a second copy to keep in sync. |
+| **Charts are server-rendered HTML and SVG, tooltips are CSS, no chart library** | No client JavaScript for charts, nothing to hydrate, no dependency to track. Each chart has a "View as table" twin, so no value is reachable only by hovering. |
+| **Colour does one job per chart** | One hue for magnitude, grey for the baseline, a blue–grey–red scale for wish outcomes, always with an icon and a label. Text never wears a series colour. The colours were run through a colour-vision-deficiency and contrast validator against both card surfaces (`#ffffff`, `#18181b`). Apples and oranges are told apart by emoji and name, not by red versus orange, which fails for red-green colour blindness. |
+| **Fruit and scoring types are imported from the edge-function sources** (type-only, `allowImportingTsExtensions`) | The dashboard cannot drift from what the pipeline writes. Nothing from the backend is bundled into the frontend. |
+| **Tests run on Node's built-in test runner** | Two pure modules did not justify a test framework and its dependencies. `pnpm test` in `frontend/`. |
+| **Fruit names match the matchmaker's** (`shortFruitId`: `apple_86b16c4c`, `seed_orange_07`) | The prompt asks the model to name partners by id "because that is how the fruit finds that partner on the dashboard". The list, the match rows and the message now use the same names. |
+
+### Changes to earlier phases
+
+| Change | Where | Why |
+| --- | --- | --- |
+| `conversation.poolMeanScore` | `surrealdb/migrations/002_pool_baseline.surql`, `pipeline.ts`, `domain.ts`, `db/conversationStore.ts` | The pipeline now scores the whole pool, proposes the top N, and stores the mean over all candidates. Also returned as `meta.poolMeanScore` and mentioned in the "matching" log message. The field is `option<number>`, so the 21 older conversations stay valid (trap 6). |
+| Read-only database user | `surrealdb/setup.ts`, `.env.example` (`SURREAL_DASHBOARD_USER`, `SURREAL_DASHBOARD_PASS`) | For the dashboard. The script refuses to run if it has the same name as the app user, which `OVERWRITE` would otherwise downgrade to read-only. |
+| Setup log line | `surrealdb/setup.ts` | "seed loaded: …" printed the whole pool, including generated fruits. It now says "seed loaded; pool now: …". |
+| **A fault in the original generator** | `generateFruit.ts` (two clamps), `generateFruit.ranges.test.ts` | See below. |
+
+The code blocks in Phases 1–6 show the current versions of these files.
+
+#### The generator fault
+
+Found because one run of the backend tests failed and the next six passed. Running the scaffold's own test file 700 times gave 4 failures, all in "preferences have correct structure when present". Cause: for a fruit at the edge of the size or weight span, `generatePreferences` placed the centre of the wished range outside the span; the two clamps then crossed. Real examples from a 400,000-fruit sample: weight 50 wanting `{ min: 50, max: 40 }`, weight 344 wanting `{ min: 366, max: 350 }`. No partner can satisfy such a wish. About one fruit in 13,000 was affected.
+
+The fix clamps the centre into the span before the margin is applied. After it: 0 impossible ranges in 400,000 fruits; 0 failures in 700 runs of the scaffold test; share and mean bounds of generated wishes unchanged in a 200,000-fruit before/after comparison. The new regression test checks 60,000 fruits and fails against the previous generator. The matching code had tolerated these wishes (they simply scored low), so no stored data needed repair.
+
+### Files
+
+```
+frontend/
+├── .env.example                          NEW   server-side settings (tracked; .env.local is ignored)
+├── package.json                          EDIT  + surrealdb, server-only; scripts "test", "typecheck"
+├── tsconfig.json                         EDIT  allowImportingTsExtensions (for the shared types)
+├── app/
+│   ├── globals.css                       EDIT  chart tokens, tooltip, chips, bubbles
+│   ├── api/conversations/route.ts        NEW   POST: start a conversation
+│   └── dashboard/
+│       ├── page.tsx                      REWRITTEN  sections, error state, skeleton
+│       ├── loader.ts                     REWRITTEN  reads SurrealDB; failures returned as data
+│       └── components/
+│           ├── new-conversation.tsx      NEW   the two buttons (client)
+│           ├── conversation-list.tsx     NEW   recent conversations (server; plain links)
+│           ├── conversation-panel.tsx    NEW   open / arriving / error / empty (client)
+│           ├── conversation-view.tsx     NEW   the replayed exchange (client)
+│           ├── kpi-row.tsx               NEW   six stat tiles (server)
+│           ├── charts.tsx                NEW   four views (server)
+│           └── refresh-button.tsx        NEW
+└── lib/
+    ├── types.ts                          NEW   view models; fruit types imported from the functions
+    ├── format.ts (+ .test.ts)            NEW   names, percentages, wishes in words
+    ├── dashboard-model.ts (+ .test.ts)   NEW   rows → metrics and conversation detail
+    ├── time.ts                           NEW   time text identical on server and client
+    ├── store.ts                          REWRITTEN  browser-only state
+    ├── utils.ts                          unchanged
+    └── server/
+        ├── env.ts                        NEW   reads process.env per call
+        ├── surreal.ts                    NEW   read-only connection as an Effect
+        ├── queries.ts                    NEW   the metrics query and the conversation query
+        └── functions.ts                  NEW   calls the edge function
+```
+
+### Run it
+
+```bash
+# once
+cp frontend/.env.example frontend/.env.local   # set SURREAL_DASHBOARD_PASS to the value in the root .env
+pnpm db:setup                                  # creates the read-only user and applies migration 002
+
+# every time
+pnpm db:up
+npx supabase start
+pnpm functions:serve          # own terminal
+cd frontend && pnpm dev       # own terminal → http://localhost:3000
+```
+
+Checks: `cd frontend && pnpm test && pnpm typecheck && pnpm lint && pnpm build`.
+
+### Verification record
+
+- **Unit tests.** Frontend 17 (metrics shaping incl. an empty database, histogram buckets, wish pivot, both orientations of a match, formatting). Backend 54 (53 before, plus the generator regression test; the pipeline tests gained the pool-baseline cases).
+- **Queries.** Every statement of the metrics query and the conversation query was first run against the real database as probes; the read-only user was confirmed to read and to be refused on `CREATE`, `DELETE` and `DEFINE`.
+- **Main flow in a browser, 31 checks, all pass.** Plain load without console errors; click "New apple" and "New orange"; the arriving state is announced and both buttons are disabled; the panel shows only the arriving state until the new conversation is on screen; navigation to the new conversation in 4–5 s; replay observed as `0 0 1 1 2 2 3 4 4 5` entries on screen at 0.4 s intervals; the matchmaker's message is on the page, labelled `written by claude-opus-5-5`; the pool average is shown; the new conversation is first in the list and highlighted; the tiles change (`19 of 24` → `21 of 26` conversations told by the LLM); a reload of the URL shows the conversation whole with no hydration error; clicking a list row opens that conversation; an unknown id and an injection-shaped id both give "That conversation does not exist" with the metrics still shown.
+- **Failure checks, 16, all pass.** API: empty body, wrong type and non-JSON → 400; another origin → 403; `GET` → 405. Edge functions unreachable → the page shows "The conversation could not start" with the reason, buttons usable again, message dismissible. A missing setting → "The dashboard is not configured" naming the variable. Wrong dashboard password → "cannot read SurrealDB … authentication". SurrealDB stopped → the page renders the explanation with `pnpm db:up`, and starting a conversation answers 503; after `pnpm db:up` the dashboard is back with its data and no console errors. `frontend/.env.local` was restored byte for byte after the tests that edited it.
+- **Looked at.** Full-page screenshots in dark and light, and at 1440, 820 and 390 px: no horizontal overflow at any width.
+- **Production build.** `/dashboard` and `/api/conversations` are dynamic (`ƒ`), so nothing is read from SurrealDB at build time.
+- **Edge functions.** Still answer 200 with a model-written message after the backend changes; `meta.poolMeanScore` is returned and stored.
+
+Problems found and fixed during this phase, besides the generator fault:
+
+| Found by | Problem | Fix |
+| --- | --- | --- |
+| Browser console | Duplicate React key in the trend chart: a point that is both isolated and last was drawn twice | Dot indexes go through a `Set` |
+| Browser flow test | Between the request finishing and the page navigating, the previously open conversation flashed back for about a second | The arriving state now lasts until the navigation transition completes (`settle` in the store) |
+| Screenshot | "Best pears" table was cut off on the right at desktop width | Pair shown in one cell |
+| 390 px check | The full record id in the "stored" line forced sideways scrolling | The id may break |
+| Lint | A callback parameter named `use` was taken for React's `use` hook | Renamed to `work` |
+| Query probe | SurrealDB 4.1 refuses `GROUP BY` on the alias of an aggregate expression | The bucket is computed in a sub-select, then grouped |
+
+Cost of this phase's verification: 6 model calls, about $0.13.
+
+### Limits
+
+- **The replay is a replay.** The endpoint answers once, when the whole pipeline has finished; the step-by-step reveal happens in the browser afterwards. Showing each step as it happens would need the pipeline to stream events.
+- **Only new conversations have a baseline.** The lift tile says how many conversations it covers.
+- **No authentication on the dashboard or on `POST /api/conversations`.** Fine on a local machine; before anything is deployed, both need it (the route only refuses other origins).
+- **No live updates.** The numbers change when the page loads, after a new conversation, or on "Refresh".
+- **Checked in Chrome only**, and not with a screen reader. Charts have table twins and wish outcomes have text labels, but that is design intent, not a tested claim.
+
+---
+
 ## 7. Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -3133,6 +3381,10 @@ git add -A && git commit -m "docs: steps 3-5 implemented, update run instruction
 | `bind: address already in use` on `pnpm db:up` | Port 8000 is taken | `lsof -nP -iTCP:8000 -sTCP:LISTEN`; stop that process, or change the host port in `docker-compose.yml` and both URLs |
 | `llm.used` is `false` although the key is set | See `fallbackReason`; the real error is in the serve terminal | Invalid key → new key; `llm_error` with a timeout → raise `LLM_TIMEOUT_MS`; a 400 naming `effort` or `fallbacks` after you changed `LLM_MODEL` → remove that option |
 | `NotCapable: Requires sys access to "hostname"` | Trap 8 | Add `--allow-sys` to that Deno command |
+| Dashboard shows "The dashboard is not configured" | `frontend/.env.local` is missing or lacks the named variable | `cp frontend/.env.example frontend/.env.local` and set `SURREAL_DASHBOARD_PASS` to the value in the root `.env`. The dev server reloads the file by itself |
+| Dashboard shows "The dashboard cannot read SurrealDB … authentication" | The read-only user does not exist yet, or the two passwords differ | `pnpm db:setup`, and make `frontend/.env.local` match the root `.env` |
+| Dashboard shows "The conversation could not start. Cannot reach the edge function" | `pnpm functions:serve` is not running, or `SUPABASE_FUNCTIONS_URL` is wrong | Start it; the default URL is `http://127.0.0.1:54321/functions/v1` |
+| `pnpm db:setup` says `Missing environment variable SURREAL_DASHBOARD_USER` | The root `.env` predates Phase 8 | Add the two `SURREAL_DASHBOARD_*` lines from `.env.example` |
 | Editor shows unresolved `surrealdb` import in `surrealdb/setup.ts` | Deno not enabled for that folder | Phase 2 step 4, then "Deno: Restart Language Server" |
 | On Linux: functions cannot resolve `host.docker.internal` | Docker Engine without Docker Desktop does not define it | Attach SurrealDB to the Supabase network instead: add `networks: [supabase]` to the service and a top-level `networks: { supabase: { external: true, name: supabase_network_coding-challenge-jan26 } }`, start Supabase first, and use `SURREAL_URL=http://matchmaking_surrealdb:8000`. Not verified; this guide was verified on Docker Desktop for macOS. |
 
@@ -3140,13 +3392,10 @@ git add -A && git commit -m "docs: steps 3-5 implemented, update run instruction
 
 ## 8. Roadmap: the parts that come next
 
-The structure above was chosen so that each of these is an addition, not a rewrite. None of this section has been built or verified; it says where each part plugs in.
+The structure above was chosen so that each of these is an addition, not a rewrite. Four parts that used to be listed here are done and described in Phase 8: the dashboard metrics, the conversation visualization, the quality metrics, and shared types. Nothing that remains in this section has been built or verified; it says where each part plugs in.
 
 | Part | Where it plugs in | Notes |
 | --- | --- | --- |
-| **Dashboard metrics from SurrealDB** (README "Metrics & Analytics") | [`frontend/app/dashboard/loader.ts`](../frontend/app/dashboard/loader.ts) runs on the server: add `surrealdb` to `frontend/package.json`, connect to `http://127.0.0.1:8000`, run the queries in [section 9](#9-reference) | Give the dashboard its own read-only user: one line in `surrealdb/setup.ts`, `DEFINE USER … ROLES VIEWER`. Keep its credentials in `frontend/.env.local` without the `NEXT_PUBLIC_` prefix so they stay on the server. |
-| **"New Conversation" button and the visualization** (hard requirement 2) | The button calls an endpoint; the response already contains everything to render. To replay a stored conversation, read `message` rows by `conversation`, ordered by `seq` | `role` and `kind` tell the UI how to draw each entry: the fruit's two statements, two system events, the matchmaker's reply. The `Conversation` and `ConversationMessage` types in [`frontend/lib/store.ts`](../frontend/lib/store.ts) are close to this shape. `supabase/config.toml` has `verify_jwt = true`: outside `--no-verify-jwt` the browser must send the anon key as `Authorization: Bearer …`. |
-| **Metrics that show the matching is good** | Queries over `matched_with` and `conversation` | Candidates: distribution of `mutualScore`; share of fruits whose best match is above a threshold; balance `abs(appleToOrangeScore − orangeToAppleScore)`; share of `unknown` outcomes in `breakdown`; LLM fallback rate and latency; all of it split by `algorithmVersion`. |
 | **Telling equal scores apart** | The tie-breaks in `matching/rank.ts` | Found in Phase 4: 22 of the 40 seed fruits have several partners with the same best score. Options: add a closeness term (how near size and weight are to the middle of the wanted range), or present tied partners as equals instead of ranking them. Either way bump `ALGORITHM_VERSION`. |
 | **Tell both parties** (README problem statement, point 2) | A second narration addressed to the rank-1 partner, stored as another `message` | Needs a recipient on `message`: migration `002`, `DEFINE FIELD recipient ON message TYPE option<record<fruit>>` (`option`, so existing rows stay valid — trap 6). |
 | **Accept / decline, exclusive matches** | A `status` field on `matched_with`; filter the candidate query | Decision 14 changes here: an accepted fruit leaves the pool. |
@@ -3154,7 +3403,6 @@ The structure above was chosen so that each of these is an addition, not a rewri
 | **Trigger.dev** (listed in the README stack) | `processIncomingFruit` takes its dependencies as arguments and knows nothing about HTTP, so a task can call it | Natural first use: run step 5 as a retried background task and answer the HTTP request immediately. Trigger.dev tasks run on Node or Bun, not Deno, so the `.ts` import suffixes and the `deno.json` import maps need an equivalent in its build configuration. |
 | **Larger pools** | `FruitStore.listByType` | Pre-filter hard deal-breakers in the `WHERE` clause, add `LIMIT`, index the filtered fields. The scoring code does not change. |
 | **Production** | `supabase secrets set` for every name in `supabase/functions/.env`; `SURREAL_URL` points at a hosted SurrealDB | Restrict CORS from `*` to your origin; return a generic `details` and keep the specifics in logs; log `conversationId` with every line; run `pnpm functions:test` and `pnpm functions:check` in CI. |
-| **Shared types** | `domain.ts` | The frontend will want `PipelineResult`. Either generate a JSON schema from it or move the types into a package both sides import. |
 
 Rules that keep future parts from breaking this one:
 
@@ -3175,6 +3423,10 @@ Rules that keep future parts from breaking this one:
 | `SURREAL_ROOT_USER`, `SURREAL_ROOT_PASS` | `.env` | yes | — | Root user; compose and setup only |
 | `SURREAL_NAMESPACE`, `SURREAL_DATABASE` | both | yes | — | Where the data lives |
 | `SURREAL_USER`, `SURREAL_PASS` | both | yes | — | App user; must match in both files |
+| `SURREAL_DASHBOARD_USER`, `SURREAL_DASHBOARD_PASS` | `.env` and `frontend/.env.local` | yes | — | Read-only user for the dashboard; must match in both files |
+| `SURREAL_URL`, `SURREAL_NAMESPACE`, `SURREAL_DATABASE` | `frontend/.env.local` | yes | — | SurrealDB as seen from the Next.js server (`http://127.0.0.1:8000`) |
+| `SUPABASE_FUNCTIONS_URL` | `frontend/.env.local` | yes | — | Where the dashboard calls the edge functions |
+| `SUPABASE_ANON_KEY` | `frontend/.env.local` | no | — | Sent as a bearer token when the functions verify JWTs |
 | `SURREAL_ADMIN_URL` | `.env` | no | `http://127.0.0.1:8000` | SurrealDB as seen from your shell |
 | `SURREAL_URL` | `supabase/functions/.env` | yes | — | SurrealDB as seen from the edge runtime |
 | `ANTHROPIC_API_KEY` | `supabase/functions/.env` | no | — | Without it the template is used |
@@ -3188,8 +3440,10 @@ Rules that keep future parts from breaking this one:
 pnpm db:up                 # start SurrealDB
 npx supabase start         # start Supabase
 pnpm functions:serve       # serve functions (own terminal)
+(cd frontend && pnpm dev)  # dashboard on http://localhost:3000 (own terminal)
 pnpm functions:test        # tests
 pnpm functions:check       # type-check + lint
+(cd frontend && pnpm test && pnpm typecheck && pnpm lint)   # dashboard checks
 pnpm db:setup              # after adding a migration, or on a fresh volume
 pnpm db:down               # stop SurrealDB (data kept)
 npx supabase stop          # stop Supabase
@@ -3242,7 +3496,9 @@ Not verified:
 - ~~A call to the real model.~~ Verified in Phase 7: 16 real calls to `claude-opus-5-5` through the AI SDK, all answered, none fell back.
 - ~~`supabase functions serve --env-file …` itself.~~ Verified in Phase 6 in this repository: both `pnpm functions:serve` and the bare command load `supabase/functions/.env`, and an edit to that file takes effect without a restart.
 - Linux without Docker Desktop (see the last troubleshooting row).
-- Everything in section 8.
+- Everything that remains in section 8.
+- The dashboard in a browser other than Chrome, and with a screen reader.
+- The dashboard against a deployed (non-local) Supabase or SurrealDB.
 
 ### Versions
 
@@ -3254,5 +3510,9 @@ Not verified:
 | `@ai-sdk/anthropic` | 4.0.120 | three `deno.json` files |
 | Supabase CLI / edge-runtime | 2.71.0 / 1.69.28 | root `package.json` |
 | Deno (local) | 2.9.9 | — |
+| Next.js / React | 16.1.1 / 19.2.3 | `frontend/package.json` |
+| `surrealdb` in the dashboard | 2.2.2 (same as the functions) | `frontend/package.json` |
+| Effect / Zustand | 3.19 / 5.0 | `frontend/package.json` |
+| Node.js (local) | 22.17 | — |
 
 These libraries move fast: SurrealDB went from 2.x to 4.x and the AI SDK from 4 to 7 within about two years, with renamed parameters each time. Keep the pins. When you upgrade one, change it in every `deno.json`, run `pnpm functions:test && pnpm functions:check`, and repeat the Phase 6 gate.
