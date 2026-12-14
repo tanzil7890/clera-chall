@@ -35,7 +35,7 @@ This guide takes the scaffold from "steps 1–2 work, steps 3–5 are TODO" to a
 
 ## Progress
 
-Last updated 2026-12-14. Work happens on branch `feat/steps-3-5`; `main` holds the baseline commit.
+Last updated 2026-12-14. The phases were committed on branch `feat/steps-3-5`. After Phase 12 `main` was fast-forwarded to it, so both now hold the finished work; the untouched scaffold is the first commit, `e3ecdd2`.
 
 | Phase | Status | Commit | Gate result in this repository |
 | --- | --- | --- | --- |
@@ -77,7 +77,7 @@ Data note (2026-12-14, 09:11 UTC; the numbers move whenever the system is used):
 
 ## 1. Where the project stands today
 
-> This table describes the scaffold as it was before Phase 0 and is kept as the record of the starting point; the line numbers refer to the baseline commit on `main`. For the current state see [Progress](#progress): since Phase 6 both `index.ts` files are 15 lines that delegate to `_shared/http.ts`.
+> This table describes the scaffold as it was before Phase 0 and is kept as the record of the starting point; the line numbers refer to the baseline commit, `e3ecdd2`. For the current state see [Progress](#progress): since Phase 6 both `index.ts` files are 15 lines that delegate to `_shared/http.ts`.
 
 | README item | Status | Evidence |
 | --- | --- | --- |
@@ -335,10 +335,10 @@ Not touched in Phases 0–7: `frontend/`, `data/`, `supabase/config.toml`, `gene
 
 ## Phase 0 — Safety net
 
-> **Status: ✅ Done on 2026-12-13** — commit `e3ecdd2` on `main`.
+> **Status: ✅ Done on 2026-12-13** — commit `e3ecdd2`, the first commit of the repository.
 > - Repository initialised; 38 files in the baseline commit, scanned for secrets first (none; no `.env` file existed).
 > - Gate: `ok | 24 passed | 0 failed`; apple and orange endpoints returned the scaffold response with 200; nothing listening on port 8000.
-> - One addition to the steps below: after the baseline commit a branch was created, `git switch -c feat/steps-3-5`, and all later phases are committed there. `main` stays at the untouched baseline, which makes "go back to the scaffold" a single `git switch main`.
+> - One addition to the steps below: after the baseline commit a branch was created, `git switch -c feat/steps-3-5`, and all later phases are committed there. Through Phases 1 to 12 `main` stayed at the untouched baseline, which made "go back to the scaffold" a single `git switch main`. After Phase 12 `main` was fast-forwarded to the finished work; the scaffold is now `git switch --detach e3ecdd2`.
 
 **Goal:** be able to undo anything, and know what "working" looks like before you change it.
 
