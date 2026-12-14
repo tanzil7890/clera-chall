@@ -28,13 +28,14 @@ This guide takes the scaffold from "steps 1–2 work, steps 3–5 are TODO" to a
    - [Phase 9 — Telling both parties](#phase-9--telling-both-parties)
    - [Phase 10 — A fruit's inbox](#phase-10--a-fruits-inbox)
    - [Phase 11 — Accept or decline; a pear leaves the pool](#phase-11--accept-or-decline-a-pear-leaves-the-pool)
+   - [Phase 12 — Live updates](#phase-12--live-updates)
 7. [Troubleshooting](#7-troubleshooting)
 8. [Roadmap: the parts that come next](#8-roadmap-the-parts-that-come-next)
 9. [Reference](#9-reference)
 
 ## Progress
 
-Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds the baseline commit.
+Last updated 2026-12-14. Work happens on branch `feat/steps-3-5`; `main` holds the baseline commit.
 
 | Phase | Status | Commit | Gate result in this repository |
 | --- | --- | --- | --- |
@@ -50,6 +51,7 @@ Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds t
 | [9 — Telling both parties](#phase-9--telling-both-parties) | ✅ Done | `62b34b7`, `e2336dc` | The best partner of every arrival gets its own matchmaker message, written at the same time as the arrival's; both are stored with their recipient and shown on the dashboard; 60 backend and 23 frontend tests; `functions:check`, lint, type-check and production build pass; 18 pipeline checks against a mock model, 6 real two-party conversations read against their data, 59 browser checks and the 16 failure checks pass |
 | [10 — A fruit's inbox](#phase-10--a-fruits-inbox) | ✅ Done | `eceb849`, `4d7d1bf` | Every fruit has a page with its profile and everything the matchmaker wrote to it, 20 messages to a page, read by recipient; fruit names on the dashboard link to it; migration 004 addresses the 27 older results; 60 backend and 37 frontend tests; `functions:check`, lint, type-check and production build pass; 49 browser checks on the real data, 26 on a 49-message inbox, and 79 earlier checks run again |
 | [11 — Accept or decline](#phase-11--accept-or-decline-a-pear-leaves-the-pool) | ✅ Done | `339c2cb`, `1bbcc70` | Each fruit of a told pair can accept or decline, once; a yes from both makes a pear, the two leave the pool and their other open proposals are withdrawn; new edge function `respond-to-match` (200 / 400 / 404 / 409) behind a Next.js route; two simultaneous pairings of one fruit end as exactly one pear; 83 backend and 56 frontend tests; `functions:check`, lint, type-check and production build pass; 40 handler checks, 53 browser checks on throwaway data, one real pear and one real decline through the edge runtime, 126 earlier checks run again |
+| [12 — Live updates](#phase-12--live-updates) | ✅ Done | `c0f716f`, `9caf642` | The dashboard and every fruit's page change by themselves when a fruit arrives or a match is answered, from any tab or terminal: SurrealDB live queries, relayed by the Next.js server as server-sent events, one database connection for all tabs; a chip says Live, Reconnecting or paused; a feed lists what happened; a race between two simultaneous arrivals found and fixed; 88 backend and 111 frontend tests; `functions:check`, lint, type-check and production build pass; 96 browser checks on throwaway data including three kinds of outage, 16 on the real stack with the real model |
 
 README status after Phase 9 — **every task-flow step, both halves of the goal and all three hard requirements are implemented**:
 
@@ -65,11 +67,11 @@ The endpoints now return the full response described in [section 2](#2-what-you-
 
 `README.md` now shows steps 3–5 as implemented, with the new run commands and file structure.
 
-Hard requirements from the README: data loaded into and queried from SurrealDB ✅; the communication between the system and the fruits visualized ✅ (Phase 8); results communicated through an LLM ✅. The admin dashboard with metrics is also in place (Phase 8). Since Phase 10 every fruit has its own page with everything it was told, and since Phase 11 it can accept or decline a match there.
+Hard requirements from the README: data loaded into and queried from SurrealDB ✅; the communication between the system and the fruits visualized ✅ (Phase 8); results communicated through an LLM ✅. The admin dashboard with metrics is also in place (Phase 8). Since Phase 10 every fruit has its own page with everything it was told, and since Phase 11 it can accept or decline a match there. Since Phase 12 these pages update by themselves, which is task 4 of the frontend README ("Implement Real-time Updates").
 
-Current test counts: 83 backend tests (`pnpm functions:test`), 56 frontend tests (`cd frontend && pnpm test`).
+Current test counts: 88 backend tests (`pnpm functions:test`), 111 frontend tests (`cd frontend && pnpm test`).
 
-Data note (2026-12-14, 04:50 UTC; the numbers move whenever the system is used): the local database holds the 40 seed fruits and 40 generated ones (20 apples, 20 oranges), 197 edges and 40 conversations with 213 messages. 35 conversations were written by the model, 5 by the template; 19 carry the pool baseline (Phase 8); 13 told both parties (Phase 9). Of those 13 matches, 2 are pears, 2 were declined, 1 was withdrawn and 8 are open (Phase 11), so 4 fruits have left the pool. Not all of this comes from the verification runs in this guide: during Phase 11 another client created three arrivals and made one of the pears and one of the declines.
+Data note (2026-12-14, 09:11 UTC; the numbers move whenever the system is used): the local database holds the 40 seed fruits and 42 generated ones (20 apples, 22 oranges), 207 edges and 42 conversations with 225 messages. 37 conversations were written by the model, 5 by the template; 21 carry the pool baseline (Phase 8); 15 told both parties (Phase 9). Of those 15 matches, 2 are pears, 2 were declined, 1 was withdrawn and 10 are open (Phase 11), so 4 fruits have left the pool. Not all of this comes from the verification runs in this guide: during Phase 11 a second session, checking the whole project against the README at the same time, created three arrivals and made one of the pears and one of the declines. The two newest oranges are from the Phase 12 checks.
 
 ---
 
@@ -223,6 +225,7 @@ The challenge asks you to justify every design decision. These are the ones this
 | 15 | **Additive rollout** | Phases 1–5 only add files. The endpoints change in exactly one place (Phase 6, two 15-line files), so the rollback is one `git checkout`. |
 | 16 | **Both parties are told, each in its own message; only the best partner; both written at the same time** (Phase 9) | The goal has two halves: match the fruits, and tell both sides. The partner did not ask for anything, so its message has its own instructions and a prompt holding only that one pairing, seen from its side. Ranks 2 to 5 are alternatives offered to the arriving fruit, not matches that were made, so they are not told. The two model calls run in parallel, so the request takes as long as the slower one, and each falls back to its own template without affecting the other. |
 | 17 | **Accept or decline: one final answer per fruit; a pear is exclusive, and the database enforces it** (Phase 11) | A pear needs a yes from both; one no closes the match. The other half of a pear is stored on the fruit under a `UNIQUE` index, so no fruit can be claimed twice whatever the application does, and the pool query is one indexed filter. What an answer does is a pure function; the write is a compare-and-set in one transaction, retried when another answer lands in between. |
+| 18 | **Live updates: the database tells, the page reads** (Phase 12) | SurrealDB reports every change through live queries to one connection held by the Next.js server, which relays it to the open tabs. An event only says that something happened; the page is then read from SurrealDB again, by the same queries as on a normal load. So there is still one source of truth, a live page cannot disagree with a reloaded one, and the browser never gets a database address or password. |
 
 ### The scoring formula, with one worked example
 
@@ -264,6 +267,8 @@ Each of these was hit while verifying this guide. The phases are written to avoi
 | 7 | **SurrealDB root credentials are fixed on first start.** They are stored in the data volume. | You changed `SURREAL_ROOT_PASS` in `.env` and setup now fails with `There was a problem with authentication` | Use the original password, or reset the volume with `docker compose down -v` (this deletes all data; re-run `pnpm db:setup`). |
 | 8 | **`ai` reads the hostname at import time.** Only under the Deno CLI, not in the edge runtime. | `NotCapable: Requires sys access to "hostname"` when a local script imports `llm/narrator.ts` | Add `--allow-sys` to that one command. No test in this guide imports the narrator, so the test script does not need it. |
 | 9 | **`deno fmt` over all of `_shared/` reformats the scaffold files.** `generateFruit.ts` and its test are not written in Deno's default style. | `git status` shows two files you did not mean to change, with hundreds of changed lines | Run the formatter on named files or folders (`db/`, `matching/`, `llm/`, the file you edited), never on `_shared/` as a whole. If it happened: `git checkout -- supabase/functions/_shared/generateFruit.ts supabase/functions/_shared/generateFruit.test.ts`. |
+| 10 | **A scratch Deno script run with the functions' `deno.json` rewrites the tracked lockfile.** `supabase/functions/_shared/deno.lock` is in the repository; a `deno run --config supabase/functions/_shared/deno.json …` of your own adds every resolved npm package to it. | `git status` shows `deno.lock` with a hundred new lines you did not write | Pass `--no-lock` to such runs. If it happened: `git checkout -- supabase/functions/_shared/deno.lock`. The `pnpm` scripts leave it alone. |
+| 11 | **`tsc` reads route types that an earlier build generated.** `tsconfig.json` includes `.next/types`; after adding a route or a layout those are stale until the next build. | `pnpm typecheck` fails in `.next/dev/types/validator.ts` with `Type '"/dashboard"' is not assignable to type '"/"'`, although your code is fine | `pnpm build` (or delete `frontend/.next/types`), then type-check again. |
 
 ---
 
@@ -314,7 +319,7 @@ Each of these was hit while verifying this guide. The phases are written to avoi
         └── llm/narrator.ts               NEW   step 5
 ```
 
-Not touched in Phases 0–7: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit.ts` and its 24 tests. Phase 8 builds the frontend and fixes one fault in `generateFruit.ts`; its file list is in that phase. Phase 9 adds `surrealdb/migrations/003_tell_both_parties.surql` and edits seven files in `_shared/` and six in `frontend/`; they are listed in that phase. Phase 10 adds `surrealdb/migrations/004_address_old_results.surql` and the fruit page in `frontend/`; no edge-function code changes. Phase 11 adds `surrealdb/migrations/005_accept_decline.surql`, the edge function `supabase/functions/respond-to-match/` and five files in `_shared/`, and edits `supabase/config.toml`; the full list is in that phase.
+Not touched in Phases 0–7: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit.ts` and its 24 tests. Phase 8 builds the frontend and fixes one fault in `generateFruit.ts`; its file list is in that phase. Phase 9 adds `surrealdb/migrations/003_tell_both_parties.surql` and edits seven files in `_shared/` and six in `frontend/`; they are listed in that phase. Phase 10 adds `surrealdb/migrations/004_address_old_results.surql` and the fruit page in `frontend/`; no edge-function code changes. Phase 11 adds `surrealdb/migrations/005_accept_decline.surql`, the edge function `supabase/functions/respond-to-match/` and five files in `_shared/`, and edits `supabase/config.toml`; the full list is in that phase. Phase 12 adds the live-update files in `frontend/` and a retry, with its test, to `_shared/db/conversationStore.ts`; no schema change.
 
 ---
 
@@ -2655,6 +2660,36 @@ import { RecordId, StringRecordId } from "surrealdb";
 import type { ConversationStore, NewConversation } from "../domain.ts";
 import { newRecordKey, type Surreal } from "./client.ts";
 
+/** How many times the transaction is run before a write conflict is given up on. */
+export const SAVE_ATTEMPTS = 4;
+
+/**
+ * SurrealDB's answer when two transactions write the same record at the same
+ * moment: one commits, the other is told "This transaction can be retried".
+ */
+export function isWriteConflict(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("Transaction conflict") ||
+    message.includes("can be retried");
+}
+
+/**
+ * Runs `write` again while SurrealDB asks for it. Anything else that goes
+ * wrong, and a conflict on the last attempt, is thrown as it is.
+ */
+export async function retryOnWriteConflict<T>(
+  write: () => Promise<T>,
+  attempts: number = SAVE_ATTEMPTS,
+): Promise<T> {
+  for (let attempt = 1;; attempt++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (attempt >= attempts || !isWriteConflict(error)) throw error;
+    }
+  }
+}
+
 export function createConversationStore(db: Surreal): ConversationStore {
   return {
     async save(
@@ -2677,8 +2712,14 @@ export function createConversationStore(db: Surreal): ConversationStore {
         );
 
       // One round trip, all-or-nothing: a conversation never exists without its messages.
-      await db.query(
-        `BEGIN TRANSACTION;
+      //
+      // Two fruits that arrive at the same moment and are each other's best
+      // match both mark the same edge as told. SurrealDB lets one transaction
+      // through and asks the other to try again; the second time it finds
+      // the edge marked (`toldAt = NONE` no longer matches) and only stores
+      // its own conversation. Nothing was written by the attempt that lost,
+      // so the same conversation id is used again.
+      const query = `BEGIN TRANSACTION;
          CREATE $id CONTENT $conversation;
          FOR $message IN $messages {
            CREATE message CONTENT {
@@ -2700,8 +2741,9 @@ export function createConversationStore(db: Surreal): ConversationStore {
            UPDATE matched_with SET toldAt = $now
              WHERE in = $partner AND out = $fruit AND toldAt = NONE RETURN NONE;
          };
-         COMMIT TRANSACTION;`,
-        {
+         COMMIT TRANSACTION;`;
+      await retryOnWriteConflict(() =>
+        db.query(query, {
           id: new RecordId("conversation", key),
           fruit: new StringRecordId(fruitId),
           // Absent when nobody else was told: the query then skips the edge.
@@ -2725,7 +2767,7 @@ export function createConversationStore(db: Surreal): ConversationStore {
               ? { recipient: new StringRecordId(recipientId) }
               : {}),
           })),
-        },
+        })
       );
       return `conversation:${key}`;
     },
@@ -4338,6 +4380,234 @@ Left in the local database by this verification: one pear, one decline, two conv
 
 ---
 
+## Phase 12 — Live updates
+
+> **Status: ✅ Done on 2026-12-14** — commits `c0f716f` (a race between simultaneous arrivals, found on the way) and `9caf642` (live updates) on `feat/steps-3-5`.
+> - The dashboard and every fruit's page now change by themselves when something happens, wherever it came from: this tab, another one, or a `curl` in a terminal. Until now a page showed what was stored when it was loaded, and had to be refreshed by hand. This is task 4 of the frontend README ("Implement Real-time Updates — show live matchmaking results").
+> - No new dependency, no new environment variable, no migration.
+> - 88 backend tests and 111 frontend tests pass; `pnpm functions:check`, frontend `pnpm lint`, `pnpm typecheck` and `pnpm build` pass.
+> - Verified by two spikes, 96 browser checks on throwaway data (every change made from outside the page; three kinds of outage), and 16 checks on the real stack with the real model. Details under [Phase 12 verification record](#phase-12-verification-record).
+
+Like Phases 8 to 11, this is a record of what was built and why. The commits above are the diff; the code block of `db/conversationStore.ts` in Phase 5 shows that file as it is now.
+
+### What changes on screen
+
+| Part | Content |
+| --- | --- |
+| **The chip** in the header of the dashboard and of every fruit's page | `Live` · `Connecting…` · `Reconnecting…` (the browser lost this dashboard's server) · `Live updates paused` (the server lost SurrealDB) · `Live updates off` (a browser without `EventSource`). Always a word next to the dot; the tooltip says what it means and what to do |
+| **"Happening now"** at the top of the dashboard | The last eight things that happened while the page was open, newest first, each with the fruits linked and how long ago it was |
+| **Everything else** | Tiles, charts, the list of conversations, the answers table, a fruit's inbox and its Accept / Decline boxes are read again from SurrealDB when something happens. The page is not reloaded: the server components are rendered again in place, so an open conversation stays open |
+
+The lines of the feed:
+
+| Line | When |
+| --- | --- |
+| ⏳ `A new orange, orange_1ab9ca9b, is arriving: it is stored and being matched.` | The fruit was stored (step 3). The model is still writing, so for a few seconds this is all there is |
+| 💬 `orange_1ab9ca9b arrived. Best match: seed_apple_05 at 100%; both were told.` + **Open the conversation** | The conversation was stored (step 5). It takes the place of the arriving line. Says "no apple was told" when the best match scores 0, and "no apple in the pool" when there was nobody to propose |
+| ✓ `orange_c03cd7d3 said yes to apple_99840f91. One more yes makes a pear.` | A first yes |
+| 🍐 `apple_99840f91 and orange_c03cd7d3 are a pear (94%): both said yes and left the pool. Their other open matches are withdrawn.` | The second yes |
+| ✕ `apple_d569eb3b said no to seed_orange_01. That match is closed.` | A no |
+
+A withdrawn match is not a line of its own, for the reason in the table of things that did not go straight.
+
+### How it works
+
+```
+ edge functions ──write──►  SurrealDB
+ (unchanged)                    │  LIVE SELECT on fruit, conversation, matched_with
+                                │  one WebSocket, signed in as the read-only VIEWER
+                                ▼
+                     Next.js server (one per process)
+                       lib/server/live.ts    connects, registers, classifies each row
+                       lib/live-hub.ts       one connection for all tabs; retries; idles out
+                                │
+                                │  GET /api/live      server-sent events
+                                ▼
+                     browser tab
+                       live-connection.tsx   EventSource; no markup
+                         ├─► lib/live-store.ts (Zustand)  →  the chip, "Happening now"
+                         └─► router.refresh()  →  server components  →  SurrealDB over HTTP, as before
+```
+
+Two things travel in opposite directions. An **event** goes from the database to the browser and says that something happened. The **page** is then read from the database again, exactly as on a normal load. Nothing on screen but the feed is ever built from an event.
+
+The stream, as `curl` sees it (`curl -N http://localhost:3000/api/live`, then an arrival in another terminal):
+
+```
+retry: 2000
+
+event: status
+data: {"status":"connecting"}
+
+event: status
+data: {"status":"live"}
+
+event: change
+data: {"kind":"arriving","at":"2026-12-14T08:44:44.667Z","fruitId":"fruit:apple_805d9798289d43f4aaab84cf74d78da0","fruitType":"apple"}
+
+event: change
+data: {"kind":"arrival","at":"2026-12-14T08:44:44.724Z","conversationId":"conversation:conv_7fa20f465b9c4a6ca8a015e778b586e1","fruitId":"fruit:apple_805d9798289d43f4aaab84cf74d78da0","fruitType":"apple","partnerId":"fruit:seed_orange_17","topScore":0.8571,"matchCount":5}
+```
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/live` | `200`, `text/event-stream`. The first event is always the current `status`; then `change` events; a `ping` every 20 s while nothing happens. `503` with `Retry-After: 10` when 100 streams are open. `403` for another origin |
+| `GET /api/live/status` | `{"status":"idle" \| "connecting" \| "live" \| "down","listeners":n}`. `idle` means nobody is watching, so nothing is open. Asking opens nothing |
+
+What a changed row means (`classifyChange` in `lib/live-model.ts`):
+
+| Table | Change | Event |
+| --- | --- | --- |
+| `fruit` | created, `source = 'generated'` | `arriving` |
+| `fruit` | anything else (the seed file, `pairedWith` on a pear) | none: the edge tells that story |
+| `conversation` | created | `arrival`, with the fruit, the told partner, the best score and the number of proposals |
+| `matched_with` | created, or changed without `toldAt` | none: the five proposals of an arrival are covered by its `arrival` |
+| `matched_with` | changed, told, one `accepted`, no status | `answer`, with who said it |
+| `matched_with` | changed, told, `status = 'paired'` | `pear` |
+| `matched_with` | changed, told, `status = 'declined'` | `declined`, with who said it |
+| `matched_with` | changed, told, `status = 'withdrawn'` | `withdrawn` (read the page again; no line) |
+
+Each live query asks only for the fields this table needs (`LIVE_FIELDS`): ids, scores, the answers. No message text, no breakdowns.
+
+### Decisions
+
+| Decision | Why |
+| --- | --- |
+| **SurrealDB live queries, not polling** | The database already knows the moment something changes. A `LIVE SELECT` delivers it in milliseconds and costs nothing while nothing happens; polling would trade delay against load and still read everything every time. It is also a second SurrealDB feature, next to the graph edges, that a plain store does not have. |
+| **The server holds the live connection; the browser gets server-sent events** | A live query needs a signed-in WebSocket. Opened from the browser it would put the database address and a database password into the page. The Next.js server already has both, so it watches and relays. Events only go one way, so `EventSource` is enough: it is plain HTTP and reconnects by itself. |
+| **One connection for all tabs** (`lib/live-hub.ts`) | Ten open tabs are ten streams but one WebSocket and three live queries. The hub opens the connection for the first viewer and closes it 15 s after the last one has gone, so going from the dashboard to a fruit's page does not reconnect and an unwatched dashboard holds nothing open. |
+| **An event says "look again"; the page is read from SurrealDB** (`router.refresh()`) | One source of truth, as before. Every number is computed by the same query as on a normal load, so a live page and a reloaded page cannot disagree, and no metric has to be recomputed in the browser. The cost is a full read per burst, which is small at this size (see limits). |
+| **Bursts are read once** (`refreshDelay`) | A pear is several changes in one commit; eight arrivals at once are sixteen events. The read waits 250 ms after the last event, never longer than 2 s after the first, and never sooner than 1 s after the previous read. Measured: sixteen events, one read. |
+| **The page is read once whenever the stream becomes live** | The server rendered the page a moment before the stream opened; a hidden tab or a broken stream missed whatever happened meanwhile. One read at that moment closes every such gap. It costs one extra read about 0.3 s after each full page load. |
+| **The same read-only `VIEWER` user as the page queries** | Verified in the spike: it receives live notifications and is still refused every write (`IAM error: Not enough permissions`). The dashboard gains no new permission. |
+| **The hub reconnects itself; the driver's own reconnecting is switched off** | Measured: with the driver's reconnecting on, a lost connection comes back with its live queries registered again, but a first connection to a closed port neither fails nor succeeds, it just stays pending. With it off, a lost connection is reported at once. So the hub gives every attempt 5 s, and opens a fresh connection after 0.5, 1, 2, 5 and then every 10 s. A failed first connection and a connection lost later take the same code path, and that path is unit-tested with a fake clock. |
+| **While an outage lasts the status stays "down"** | It does not flip to "connecting" on every retry: a chip that flickers says less than one that says "paused" until it is not. One line is logged per outage and one when it is over, not one per retry. |
+| **"Arriving" comes from the fruit, the result from the conversation** | With the model the two are five to seven seconds apart. Someone watching another tab sees that something is happening within a tenth of a second, not after the wait. The result replaces the line. If no result comes (the pipeline failed after step 3) the line is dropped after two minutes. |
+| **The feed lives in the browser** (`lib/live-store.ts`, Zustand) | It is a log of what this tab saw, not data: the store's rule from Phase 8 ("only what exists in the browser") holds. It survives going to a fruit's page and back, and is empty again after a reload. |
+| **A hidden tab closes its stream** | Browsers allow about six HTTP/1.1 connections per site; a handful of forgotten background tabs would use them up and the next page would not load. Shown again, the tab reconnects and reads the page. |
+| **The browser has a watchdog** | A stream can be open and dead (a sleeping laptop, a changed network). The server says something at least every 20 s, so 45 s of silence means dead: the browser drops the stream and opens a new one. |
+| **What an event means is a pure function; so is the life cycle of the hub** | `lib/live-model.ts` and `lib/live-hub.ts` import neither Next.js nor the SurrealDB SDK. The adapter that does (`lib/server/live.ts`) is about 150 lines. This is the ports-and-adapters shape of the backend, on the frontend. |
+| **What arrives over the wire is checked again in the browser** (`parseLiveMessage`) | Ids from an event end up in links. Only the two real fruit-id shapes and the one conversation-id shape get through; anything else is ignored. |
+| **A cap of 100 streams, and a slow reader is dropped** | Each stream is a held response. Beyond the cap the answer is `503` and the browser asks again every 10 s; a reader more than 256 chunks behind is closed and reconnects. |
+| **Feed links are not prefetched** | Same rule as for fruit links (Phase 10): a line that scrolls into view must not read the database. |
+
+### Timing
+
+Measured on this machine, Chrome, SurrealDB in Docker.
+
+| From | To | Time |
+| --- | --- | --- |
+| A fruit is stored (real model, real edge runtime) | "arriving" is on screen | 44 ms |
+| The edge function answers (6.5 s after the request; the model was writing) | The result is on screen | 1 ms |
+| A request to the template pipeline (no model) | The result is on screen | 111 ms |
+| SurrealDB becomes unreachable | The chip says paused | 103 ms |
+| SurrealDB is reachable again | Live again, page read again | 4.4 s (bounded by 5 s deadline + 10 s pause) |
+| A stream goes silent | The browser gives up on it | 44 s (the limit is 45 s since the last word) |
+| First viewer connects | The server is watching | 64 ms |
+
+### Files
+
+```
+frontend/
+├── app/
+│   ├── api/live/route.ts                    NEW   GET: the event stream
+│   ├── api/live/status/route.ts             NEW   GET: what the connection is doing
+│   ├── globals.css                          EDIT  .live-dot
+│   └── dashboard/
+│       ├── layout.tsx                       NEW   one live connection for everything under /dashboard
+│       ├── page.tsx                         EDIT  the chip; "Happening now" above the data boundary
+│       ├── loader.ts                        EDIT  import moved
+│       ├── fruits/[key]/shell.tsx           EDIT  the chip
+│       └── components/
+│           ├── live-connection.tsx          NEW   EventSource, watchdog, when to read the page (client, no markup)
+│           ├── live-status.tsx              NEW   the chip (client)
+│           └── live-activity.tsx            NEW   "Happening now" (client)
+└── lib/
+    ├── live-model.ts (+ .test.ts)           NEW   row → event; the wire format; the feed; refreshDelay (pure, 36 tests)
+    ├── live-hub.ts (+ .test.ts)             NEW   one connection, many viewers; retries; idling (pure, 19 tests)
+    ├── live-store.ts                        NEW   Zustand: connection state and feed
+    ├── format.ts                            EDIT  + isConversationId (moved here)
+    └── server/
+        ├── live.ts                          NEW   the SurrealDB adapter: WebSocket, three live queries
+        └── queries.ts                       EDIT  isConversationId now imported
+supabase/functions/_shared/db/
+├── conversationStore.ts                     EDIT  retries a write conflict
+└── conversationStore.test.ts                NEW   5 tests
+```
+
+### Changes to earlier phases
+
+| Where | Change |
+| --- | --- |
+| `_shared/db/conversationStore.ts` (Phases 5, 9, 11) | The transaction is run again when SurrealDB answers "This transaction can be retried", up to four times. See the race below. |
+| `frontend/lib/server/queries.ts`, `lib/format.ts`, `dashboard/loader.ts` (Phase 8) | `isConversationId` moved to the pure `format.ts`, next to `isFruitKey`, so that the live model can use it without importing server code. |
+| The dashboard (Phase 8: "reads everything on each load") | Still true, and now also on each event. One extra read follows every full page load (see decisions). |
+| `README.md`, `frontend/README.md` | Describe live updates and list the new files. |
+
+**The race.** Checking a burst of eight simultaneous arrivals, one request answered `500`: `Cannot COMMIT: Transaction conflict: Transaction write conflict. This transaction can be retried`. Its fruit and proposals were stored; its conversation and messages were not. The cause is older than this phase and has nothing to do with live queries (96 further simultaneous arrivals, with and without a viewer, did not repeat it): two fruits that arrive at the same moment and are each other's best match both mark the same edge as told (`toldAt`, Phase 11), in two transactions that overlap. Saving both conversations of such a pair at once failed one of them in 40 rounds of 40. With the retry it is 0 of 100, and in every round both conversations exist and the edge is told: the second attempt finds the edge already marked and only stores its own conversation. Decision 13 ("two fruits arriving in the same instant cannot fail each other") was true for the edges and is now true for the conversations too.
+
+### Phase 12 verification record
+
+- **Unit tests.** Frontend 111 (56 before). The model, 36: every row of the table above, including the changes that must say nothing; every event through `encodeSse` and back; ten malformed messages that must be ignored; the feed (replace, repeat, cap, late arriving, no line for withdrawn, pruning); every sentence; the read pacing under a steady stream. The hub, 19, with a fake clock and a fake connection: opening on the first viewer, sharing, idling out, the retry pauses, no flicker during an outage, one log line per outage, leftovers of a lost connection ignored, no timer left behind. Backend 88 (83 before): the retry runs once on success, again on a conflict, gives up after four, and not at all on any other failure.
+- **Spike 1, in a throwaway namespace.** The read-only user holds three live queries over a WebSocket and is refused a write. A projection returns only the fields asked for. One transaction that touches three rows is three notifications, all after the commit; a rolled-back transaction is none; twenty updates at once are twenty.
+- **Spike 2, through a TCP proxy that can be switched off.** The driver's behaviour when a connection drops, with its own reconnecting on and off; a first connection to a closed port stays pending for as long as it was watched (4 s). This decided how the hub reconnects.
+- **The stream by `curl`, on the production build.** `connecting`, then `live` 64 ms later. An arrival through the real handler: `arriving` 84 ms and `arrival` 141 ms after the request. Events are not held back by compression. After `curl` exits the server counts 0 viewers; 15 s later the connection is closed (`idle`).
+- **In a browser, on throwaway data, 96 checks, all pass.** Production build on port 3001 behind a proxy, the real handlers on a local port against a throwaway namespace, no model call. Everything that happens is done from outside the page; the page is never touched or reloaded (a marker on `window` proves it).
+  - An apple arrives: its line appears with both names and the score, the pool, the conversation count and the proposed pairs move, the list has it on top. 111 ms from the request to the screen.
+  - A fruit stored without a result shows as arriving; after two minutes the line is gone.
+  - An open conversation stays open while others arrive.
+  - A second viewer (a raw stream) is told `live` at once, hears the same arrival, and the server counts 2 and then 1.
+  - On a fruit's page, reached by a link: the stream was opened exactly once for both pages. The other fruit says yes from outside and the page shows it, buttons still there; then this fruit's yes arrives from outside and the page turns into a pear.
+  - Back on the dashboard the feed has kept everything; "Pears made" and "Still in the pool" agree. A no from outside appears in the feed and in the answers table.
+  - Eight arrivals at once: sixteen events, the page is read once, all eight counted, the feed holds eight finished lines.
+  - A hidden tab: the server counts 0 viewers; an arrival meanwhile changes nothing; shown again, the page has it (and the feed does not: the feed is what was seen).
+  - The connection between browser and server is cut: `Reconnecting…`, the page keeps what it had; restored: `Live`, caught up, one viewer.
+  - The connection goes silent without closing: after 44 s the browser gives up on it; when data flows again: `Live`, caught up, the abandoned stream is gone on the server.
+  - SurrealDB is cut off from the dashboard: `Live updates paused` after 103 ms, the page keeps what it had. A fresh load during the outage shows the database error and the same chip. The chip stays paused through several retries. Reachable again: `Live` after 4.4 s, and the dashboard appears in place of the error without a reload, including an apple that arrived during the outage.
+  - 99 more streams are accepted, the next is refused with `503` and `Retry-After: 10`, the page is still served, and when they leave the server counts 1. Another origin gets `403`.
+  - No horizontal overflow at 390 px. No console errors.
+- **On the real stack, 16 checks, all pass.** The dev server on the real data, the real edge runtime, the real model, the dashboard open and one `get-incoming-orange` from outside. "Arriving" was on screen 44 ms after the fruit was stored; the pool counted it; there was no result yet. The function answered after 6.5 s (`llm.used: true`, `claude-opus-5-5`, 3,912 tokens in, 557 out); the result replaced the line within 1 ms, named the fruit and its best match, and the new conversation was on top of the list marked `LLM`. No console errors or warnings.
+- **Gates.** `pnpm functions:test` 88 pass; `pnpm functions:check` exit 0; frontend `pnpm test` 111 pass; `pnpm typecheck`, `pnpm lint`, `pnpm build` exit 0. The build lists `/api/live` and `/api/live/status`.
+- **Looked at.** The dashboard with a full feed in light and dark, at 1440 and 390 px, and the arriving line on the real data.
+
+Not everything went straight:
+
+| What | Detail |
+| --- | --- |
+| A real fault, older than this phase | The race above: a `500` for one of two simultaneous arrivals. Fixed in `c0f716f`. |
+| Withdrawn matches buried the news | The first version gave every withdrawn match its own line. A pear whose fruit had seven other told matches filled the feed with seven such lines and pushed the first yes out of it. A withdrawn match now adds no line; the pear's line says that the other open matches are withdrawn, and the tile counts them. |
+| A gap at page load | The first version read the page again only after a hidden tab or a broken stream. A change between the server's render and the stream's start (about 0.3 s) would have stayed unseen until the next event. The page is now read once whenever the stream becomes live. |
+| Links that appear are prefetched | Counting requests during a burst of eight arrivals showed 44 besides the page read: Next.js prefetches a link when it appears. The feed's link is not prefetched now, like the fruit links. The links of the conversation list still are, as before this phase (see limits). |
+| The first browser run passed 77 of 86 | Besides the two findings above, seven were mistakes in the checks: a fruit's emoji in the text that was compared; a list read before it had been read again; the browser's resource-timing list does not contain a stream that is still open; a tile compared with an absolute number on a namespace that had been used before. |
+| "Offline" in the browser's developer tools does not cut an open stream | The first drill for a broken stream changed nothing: the chip stayed `Live`, correctly. The drills now go through a TCP proxy in front of the server that can refuse, cut or stall connections. |
+| One run passed 93 of 94 | A `curl` stream left over from a stress test was counted as a second viewer. Repeated from an idle server: 96 of 96. |
+| The first run on the real stack passed 15 of 16 | The check expected "arriving" within a second of the request. The edge runtime had just reloaded the changed store and took 2.3 s to boot the function before it stored anything. Measured from the moment the fruit was stored instead; the second, warm run passed all 16 (44 ms). |
+| The type check failed after adding `layout.tsx` | `tsc` read route types generated by an earlier build (`.next/types`), which did not know the new layout. `pnpm build` regenerates them (trap 11). |
+| Scratch runs rewrote a tracked lockfile | Deno scripts run with the functions' `deno.json` added 100 lines to `supabase/functions/_shared/deno.lock`. Restored; such runs now pass `--no-lock` (trap 10). |
+| The dev server kept an old stylesheet | After a scripted edit of several files at once, the long-running dev server served the page without the new `.live-dot` rules; the dot was invisible there. The next edit of `globals.css` made it recompile. The production build was right throughout. Not reproduced, so not explained. |
+
+Cost of this phase's verification: 4 model calls (two real arrivals, each with its partner message), the same size as the four calls Phase 11 priced at about $0.07. Everything in the throwaway namespaces used the template.
+
+Left in the local database by this verification: two oranges (`orange_00835314…`, `orange_1ab9ca9b…`), their 10 proposals, 2 conversations and 12 messages. The three throwaway namespaces were removed.
+
+### Phase 12 limits
+
+- **The feed is a log of one tab.** It is empty after a reload and has no line for what happened while the tab was hidden or disconnected. The page itself catches up; the feed does not.
+- **Every burst of events reads the whole page**: 15 statements for the dashboard. Fine for dozens of fruits and a few viewers. With many viewers or a large pool, read only the part an event concerns.
+- **100 streams per server process.** Beyond that a tab is told `Reconnecting…` and asks again every 10 s; the page still works with Refresh.
+- **Several server processes each hold their own connection.** That works, because each receives every change from SurrealDB, but it was not run. A host that cuts long responses (most serverless platforms) ends the stream every time; the browser reconnects and reads the page again, so the dashboard stays right but is no longer served from one held connection. Not run on such a host.
+- **About six visible windows of one browser** can hold a stream at the same time over HTTP/1.1; hidden tabs do not count. Not tried with more.
+- **Anyone who can open the dashboard can open the stream.** There is no authentication (as in Phase 8). The stream carries ids, scores and answers, never message text, and other origins are refused.
+- **An arrival that fails after step 3** leaves an arriving line for two minutes and nothing after it; the feed does not say that it failed.
+- **Times such as "4h ago" in the lists** are written by the server and only move when the page is read again.
+- **The links of the conversation list are prefetched** by Next.js when they appear, as before this phase; with live updates new rows appear more often. What such a prefetch costs on this page was not measured.
+- **Kept across a read, but not checked one by one:** a running replay, the scroll position and open `<details>`. That the page is the same document, and that an open conversation stays open, was checked.
+- **In development the hub is kept across hot reloads** (on `globalThis`, so that edits do not leak connections). An edit to `lib/live-hub.ts` or `lib/server/live.ts` takes effect when the dev server is restarted.
+- **The outage drills cut connections with a proxy.** SurrealDB itself was not stopped or restarted, because the local stack was in use.
+- **Checked in Chrome only.** `EventSource` is in every current browser; the chip says so when it is missing.
+
+---
+
 ## 7. Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -4361,10 +4631,17 @@ Left in the local database by this verification: one pear, one decline, two conv
 | `pnpm db:setup` says `Missing environment variable SURREAL_DASHBOARD_USER` | The root `.env` predates Phase 8 | Add the two `SURREAL_DASHBOARD_*` lines from `.env.example` |
 | A function answers `500` with `Found field 'partner', but no such field exists for table 'conversation'` | The code is at Phase 9 but migration `003` has not been applied to this database | `pnpm db:setup`. The fruit and its match edges of the failed request are already stored (steps 3 and 4 had run); only its conversation is missing, because that write is all-or-nothing |
 | A fruit that arrived before Phase 9 has an empty inbox, although its conversation shows the matchmaker's answer | Migration `004` has not been applied: its result has no recipient yet | `pnpm db:setup` |
+| A function answers `500` with `Transaction write conflict. This transaction can be retried` | Before `c0f716f`: two fruits arrived at the same moment and were each other's best match (Phase 12, the race) | Update; the conversation store now retries. The fruit and proposals of a request that failed this way are stored, its conversation is not |
 | A function answers `500` with `Found field 'toldAt', but no such field exists for table 'matched_with'` | The code is at Phase 11 but migration `005` has not been applied | `pnpm db:setup`. As with `003`, the fruit and its edges of the failed request are stored; its conversation is not |
 | Answering a match gives `404` "These two fruits were not told about a match with each other" although the conversation shows both messages | Migration `005` has not been applied, so no pair is marked as told | `pnpm db:setup` |
 | Answering a match gives `409` | The match changed since the page was loaded: the other fruit said no, one of the two became a pear elsewhere, or this fruit already gave the opposite answer. `reason` says which | Nothing to fix. The page reloads itself into the current state |
 | `/dashboard/fruits/apple_86b16c4c` says "That fruit does not exist" | The address needs the fruit's full key (`apple_` plus 32 hex digits, or `seed_orange_07`); the short name shown on screen is not a key | Open the page from the fruit's name on the dashboard, or use the key from its record id |
+| The chip says `Live updates paused` | The Next.js server cannot hold its live connection to SurrealDB: the database is down, or `SURREAL_URL` / the dashboard user in `frontend/.env.local` is wrong. `curl http://localhost:3000/api/live/status` says `down`; the reason is one line in the dev server's terminal, starting with `[live]` | `pnpm db:up`; check `frontend/.env.local`. It reconnects by itself within 15 s and the page is read again. Refresh works meanwhile if only the live connection is affected |
+| The chip says `Reconnecting…` and stays so | The browser cannot reach this dashboard's own server (it was stopped or restarted), or 100 streams are already open (`curl -i http://localhost:3000/api/live` answers `503`) | Start the server; close tabs. The browser keeps trying by itself |
+| The chip says `Live`, but nothing appears when a fruit arrives | The arrival went to another database than the one the dashboard reads (compare `SURREAL_NAMESPACE` / `SURREAL_DATABASE` in `supabase/functions/.env` and `frontend/.env.local`) | Make them equal. To see the raw events: `curl -N http://localhost:3000/api/live` |
+| An edit to `lib/live-hub.ts` or `lib/server/live.ts` has no effect in development | The hub is kept across hot reloads so that edits do not leak database connections | Restart `pnpm dev` |
+| `pnpm typecheck` fails in `.next/dev/types/validator.ts` after adding a route or layout | Trap 11 | `pnpm build`, then type-check again |
+| `git status` shows `supabase/functions/_shared/deno.lock` changed | Trap 10 | `git checkout -- supabase/functions/_shared/deno.lock`; use `--no-lock` |
 | Editor shows unresolved `surrealdb` import in `surrealdb/setup.ts` | Deno not enabled for that folder | Phase 2 step 4, then "Deno: Restart Language Server" |
 | On Linux: functions cannot resolve `host.docker.internal` | Docker Engine without Docker Desktop does not define it | Attach SurrealDB to the Supabase network instead: add `networks: [supabase]` to the service and a top-level `networks: { supabase: { external: true, name: supabase_network_coding-challenge-jan26 } }`, start Supabase first, and use `SURREAL_URL=http://matchmaking_surrealdb:8000`. Not verified; this guide was verified on Docker Desktop for macOS. |
 
@@ -4372,12 +4649,13 @@ Left in the local database by this verification: one pear, one decline, two conv
 
 ## 8. Roadmap: the parts that come next
 
-The structure above was chosen so that each of these is an addition, not a rewrite. Seven parts that used to be listed here are done: the dashboard metrics, the conversation visualization, the quality metrics and shared types (Phase 8), telling both parties (Phase 9), a fruit's inbox (Phase 10), and accepting or declining with exclusive matches (Phase 11). Nothing that remains in this section has been built or verified; it says where each part plugs in.
+The structure above was chosen so that each of these is an addition, not a rewrite. Seven parts that used to be listed here are done: the dashboard metrics, the conversation visualization, the quality metrics and shared types (Phase 8), telling both parties (Phase 9), a fruit's inbox (Phase 10), and accepting or declining with exclusive matches (Phase 11). Live updates, task 4 of the frontend README, were never listed here; they are Phase 12. Nothing that remains in this section has been built or verified; it says where each part plugs in.
 
 | Part | Where it plugs in | Notes |
 | --- | --- | --- |
 | **Telling equal scores apart** | The tie-breaks in `matching/rank.ts` | Found in Phase 4: 22 of the 40 seed fruits have several partners with the same best score. Options: add a closeness term (how near size and weight are to the middle of the wanted range), or present tied partners as equals instead of ranking them. Either way bump `ALGORITHM_VERSION`. |
 | **A directory of fruits** | A paged, searchable list over the `fruit` table, linking to the fruit pages from Phase 10 | Today a fruit's page is reached from its name on screen or from the eight busiest inboxes; a fruit named nowhere can only be opened by its address. |
+| **Live updates at scale** | `router.refresh()` in `live-connection.tsx`; the hub in `lib/live-hub.ts` | Today every burst of events reads the whole page, and one server process serves 100 streams. Next steps: read only the part an event concerns (the event already says which fruits); a feed that is read from the database, so that it survives a reload; on a host that cuts long responses, a hosted pub/sub or SurrealDB reached from the browser with a record-level token instead of a held response. |
 | **Tell the fruits the outcome** | A third kind of matchmaker message, written when a match becomes a pear, is declined or is withdrawn; another method on `MatchNarrator`, called from `respond.ts` | Today the outcome is state on the fruits' pages and nobody is written to. It needs a new `kind` on `message`, which is a fixed list in an applied migration: redefine the field in a new migration. |
 | **After a no: the next best** | `respond.ts`, on a decline: promote the declined fruit's next open proposal and tell both | Decide first whether a fruit may hold several told matches at once; today it can, as the best match of several newcomers. |
 | **Who may answer** | The route `POST /api/matches/respond` and the edge function | Today anyone at the dashboard answers for any fruit. With real users the fruit's identity comes from the session, not from the request body. |
@@ -4426,6 +4704,8 @@ pnpm functions:serve       # serve functions (own terminal)
 pnpm functions:test        # tests
 pnpm functions:check       # type-check + lint
 (cd frontend && pnpm test && pnpm typecheck && pnpm lint)   # dashboard checks
+curl -N http://localhost:3000/api/live          # the live events, as they happen
+curl http://localhost:3000/api/live/status      # is the dashboard watching SurrealDB?
 pnpm db:setup              # after adding a migration, or on a fresh volume
 pnpm db:down               # stop SurrealDB (data kept)
 npx supabase stop          # stop Supabase
@@ -4493,6 +4773,7 @@ Verified by execution, in an isolated copy of this repository:
 - Telling both parties (Phase 9), in this repository: the two model requests overlap and each carries its own instructions; a failure of one message leaves the other untouched; six real two-party conversations, every message written by the model and read against the stored data; the dashboard shows both messages for new conversations and the single one for older conversations.
 - A fruit's inbox (Phase 10), in this repository: the page on the real data; a 49-message inbox across three pages; unknown and malformed addresses answering 404; the fruit page while the database is stopped; migration 004 in a throwaway namespace and on the local database.
 - Accept or decline (Phase 11), in this repository: every transition through the real handlers; two simultaneous pairings of one fruit ending as one pear; the whole flow in a browser on throwaway data; one pear and one decline on the local data through the real edge runtime; later arrivals no longer compared with the paired fruits.
+- Live updates (Phase 12), in this repository: live queries as the read-only user; every kind of event reaching a browser that was not touched, on the dashboard and on a fruit's page; bursts read once; a hidden tab; the browser losing the server; a stream that goes silent; the server losing SurrealDB and getting it back; the cap on streams; one real arrival watched on the real stack while the model was writing. Two conversations saved at the same moment for the same pair, before and after the retry.
 
 Not verified:
 
@@ -4503,6 +4784,7 @@ Not verified:
 - Accept or decline under real load: the races were provoked with two and three simultaneous requests, not with many clients over time.
 - A fruit that is the best match of many arrivals in a short time: it gets one message per arrival. The inbox was checked with 49 such messages (written by the template), not with thousands, and not under concurrent arrivals.
 - The dashboard in a browser other than Chrome, and with a screen reader.
+- Live updates with SurrealDB itself stopped or restarted (connections were cut with a proxy instead), on more than one server process, on a host that cuts long responses, behind a buffering reverse proxy, and with more than a handful of real viewers.
 - The dashboard against a deployed (non-local) Supabase or SurrealDB.
 
 ### Versions

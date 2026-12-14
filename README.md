@@ -144,6 +144,8 @@ Our goal is to match as best we can, but how do I know if our solution is any go
 
 ✅ *Implemented:* the dashboard reads everything from SurrealDB on each load. The headline is the **great-pear rate** (arrivals whose best match scores 80% or more), and next to it the number that keeps it honest: the **best match against the pool average**, i.e. how much better the proposed partner is than a random one. Further views show the distribution of best matches, the balance between the two sides of a pair, which kinds of wishes go unmet, how many fruits are never proposed to anyone, and how often and how fast the LLM answers. Beside the scores stands what the fruits actually said: **pears made** (matches both fruits accepted), the share of answers that were a yes, how many fruits are still in the pool, and a table of the latest matches with each side's answer. Each number has its definition printed beside it.
 
+**Real-time updates** ✅ *Implemented:* the dashboard and every fruit's page update by themselves. When a fruit arrives or a match is answered, from this tab, another one or a `curl` in a terminal, SurrealDB reports the change through live queries to the Next.js server, which relays it to every open tab as server-sent events. A feed at the top (**Happening now**) says what happened (a fruit is arriving, it arrived and whom it was matched with, a yes, a pear, a no), a chip says whether the page is **Live**, and the numbers are read again from SurrealDB, so what is on screen is always what is stored. If the connection is lost the chip says so, and the page catches up by itself when it is back.
+
 ## Hard Requirements
 
 - The data must be loaded into and queried from SurrealDB
@@ -168,17 +170,22 @@ Root
 ├── frontend/                          # Next.js application
 │   ├── app/
 │   │   ├── api/conversations/         # POST: start a new conversation
+│   │   ├── api/matches/respond/       # POST: a fruit accepts or declines a match
+│   │   ├── api/live/                  # GET: live updates as server-sent events
 │   │   ├── dashboard/                 # Dashboard: conversations and metrics
 │   │   │   ├── page.tsx, loader.ts
+│   │   │   ├── layout.tsx             # One live connection for all dashboard pages
 │   │   │   ├── fruits/[key]/          # A fruit's page: profile and inbox
-│   │   │   └── components/            # Conversation view, fruit inbox, charts, stat tiles
+│   │   │   └── components/            # Conversation view, fruit inbox, live feed, charts, stat tiles
 │   │   └── page.tsx                   # Main entry point
 │   └── lib/
-│       ├── server/                    # Read-only SurrealDB access, edge-function call
+│       ├── server/                    # Read-only SurrealDB access, live queries, edge-function call
 │       ├── dashboard-model.ts         # Database rows -> metrics (pure, tested)
 │       ├── inbox-model.ts             # Database rows -> a fruit's inbox (pure, tested)
+│       ├── live-model.ts              # A changed row -> a live event; the feed (pure, tested)
+│       ├── live-hub.ts                # One database connection for all open tabs (pure, tested)
 │       ├── format.ts, types.ts        # Display formatting, shared types
-│       ├── store.ts                   # Zustand: browser-only state
+│       ├── store.ts, live-store.ts    # Zustand: browser-only state
 │       └── utils.ts                   # Utility functions
 │
 ├── supabase/
