@@ -27,6 +27,7 @@ This guide takes the scaffold from "steps 1–2 work, steps 3–5 are TODO" to a
    - [Phase 8 — Conversation visualization and dashboard metrics](#phase-8--conversation-visualization-and-dashboard-metrics)
    - [Phase 9 — Telling both parties](#phase-9--telling-both-parties)
    - [Phase 10 — A fruit's inbox](#phase-10--a-fruits-inbox)
+   - [Phase 11 — Accept or decline; a pear leaves the pool](#phase-11--accept-or-decline-a-pear-leaves-the-pool)
 7. [Troubleshooting](#7-troubleshooting)
 8. [Roadmap: the parts that come next](#8-roadmap-the-parts-that-come-next)
 9. [Reference](#9-reference)
@@ -48,6 +49,7 @@ Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds t
 | [8 — Visualization and dashboard metrics](#phase-8--conversation-visualization-and-dashboard-metrics) | ✅ Done | `e6a038d`, `c07b6db`, `22fc2b0` | "New apple" / "New orange" start a conversation that is replayed step by step; six metric tiles and four charts read from SurrealDB; 54 backend and 17 frontend tests; lint, type-check and production build pass; 31 browser checks and 16 failure checks pass |
 | [9 — Telling both parties](#phase-9--telling-both-parties) | ✅ Done | `62b34b7`, `e2336dc` | The best partner of every arrival gets its own matchmaker message, written at the same time as the arrival's; both are stored with their recipient and shown on the dashboard; 60 backend and 23 frontend tests; `functions:check`, lint, type-check and production build pass; 18 pipeline checks against a mock model, 6 real two-party conversations read against their data, 59 browser checks and the 16 failure checks pass |
 | [10 — A fruit's inbox](#phase-10--a-fruits-inbox) | ✅ Done | `eceb849`, `4d7d1bf` | Every fruit has a page with its profile and everything the matchmaker wrote to it, 20 messages to a page, read by recipient; fruit names on the dashboard link to it; migration 004 addresses the 27 older results; 60 backend and 37 frontend tests; `functions:check`, lint, type-check and production build pass; 49 browser checks on the real data, 26 on a 49-message inbox, and 79 earlier checks run again |
+| [11 — Accept or decline](#phase-11--accept-or-decline-a-pear-leaves-the-pool) | ✅ Done | `339c2cb`, `1bbcc70` | Each fruit of a told pair can accept or decline, once; a yes from both makes a pear, the two leave the pool and their other open proposals are withdrawn; new edge function `respond-to-match` (200 / 400 / 404 / 409) behind a Next.js route; two simultaneous pairings of one fruit end as exactly one pear; 83 backend and 56 frontend tests; `functions:check`, lint, type-check and production build pass; 40 handler checks, 53 browser checks on throwaway data, one real pear and one real decline through the edge runtime, 126 earlier checks run again |
 
 README status after Phase 9 — **every task-flow step, both halves of the goal and all three hard requirements are implemented**:
 
@@ -63,11 +65,11 @@ The endpoints now return the full response described in [section 2](#2-what-you-
 
 `README.md` now shows steps 3–5 as implemented, with the new run commands and file structure.
 
-Hard requirements from the README: data loaded into and queried from SurrealDB ✅; the communication between the system and the fruits visualized ✅ (Phase 8); results communicated through an LLM ✅. The admin dashboard with metrics is also in place (Phase 8). Since Phase 10 every fruit has its own page with everything it was told.
+Hard requirements from the README: data loaded into and queried from SurrealDB ✅; the communication between the system and the fruits visualized ✅ (Phase 8); results communicated through an LLM ✅. The admin dashboard with metrics is also in place (Phase 8). Since Phase 10 every fruit has its own page with everything it was told, and since Phase 11 it can accept or decline a match there.
 
-Current test counts: 60 backend tests (`pnpm functions:test`), 37 frontend tests (`cd frontend && pnpm test`).
+Current test counts: 83 backend tests (`pnpm functions:test`), 56 frontend tests (`cd frontend && pnpm test`).
 
-Data note: verification through the real endpoints and the dashboard has added 35 generated fruits (17 apples, 18 oranges), 172 edges and 35 conversations with 183 messages to the local database, next to the 40 seed fruits. 30 conversations were written by the model, 5 by the template. Only the 14 newest conversations carry the pool baseline introduced in Phase 8, and only the 8 newest told both parties (Phase 9). Since migration 004 (Phase 10) every result names its reader: 43 messages are addressed, to 39 different fruits, 4 of which have two messages.
+Data note (2026-12-14, 04:50 UTC; the numbers move whenever the system is used): the local database holds the 40 seed fruits and 40 generated ones (20 apples, 20 oranges), 197 edges and 40 conversations with 213 messages. 35 conversations were written by the model, 5 by the template; 19 carry the pool baseline (Phase 8); 13 told both parties (Phase 9). Of those 13 matches, 2 are pears, 2 were declined, 1 was withdrawn and 8 are open (Phase 11), so 4 fruits have left the pool. Not all of this comes from the verification runs in this guide: during Phase 11 another client created three arrivals and made one of the pears and one of the declines.
 
 ---
 
@@ -121,8 +123,8 @@ The pipeline depends on four small interfaces (ports). SurrealDB and the LLM sit
 
 | Table | Kind | Holds |
 | --- | --- | --- |
-| `fruit` | normal, schemafull | Every apple and orange: `type`, `source` (`seed` or `generated`), `attributes`, `preferences`, `communication` (the fruit's own words), `createdAt` |
-| `matched_with` | **graph edge** `fruit → fruit`, always apple → orange | One scored pairing: `rank`, `mutualScore`, `appleToOrangeScore`, `orangeToAppleScore`, `initiatedBy`, `algorithmVersion`, `breakdown` |
+| `fruit` | normal, schemafull | Every apple and orange: `type`, `source` (`seed` or `generated`), `attributes`, `preferences`, `communication` (the fruit's own words), `createdAt`; since Phase 11 `pairedWith`, the other half of its pear (unique; a fruit that has one is out of the pool) |
+| `matched_with` | **graph edge** `fruit → fruit`, always apple → orange | One scored pairing: `rank`, `mutualScore`, `appleToOrangeScore`, `orangeToAppleScore`, `initiatedBy`, `algorithmVersion`, `breakdown`; since Phase 11 `toldAt` (both fruits were told, so it can be answered), each side's answer, and `status` (`paired`, `declined`, `withdrawn`; absent while open) |
 | `conversation` | normal, schemafull | One pipeline run: which fruit, how many candidates, how many matches, top score, duration, LLM usage; since Phase 9 also the `partner` that was told and the usage of its message (`partnerLlm`) |
 | `message` | normal, schemafull | The ordered entries of a conversation (`seq`, `role`, `kind`, `content`) — the raw material for the visualization. A matchmaker message also names its `recipient` (Phase 9; results from before that were given theirs by migration 004 in Phase 10), which is what a fruit's inbox is read by |
 | `schema_migration` | normal | Which migration files have been applied |
@@ -139,6 +141,8 @@ The pipeline depends on four small interfaces (ports). SurrealDB and the LLM sit
 | — | Audit trail | Write the conversation and its five or six messages in one transaction | 1 query |
 
 Measured in the edge runtime against the local database, without the LLM call: roughly 10–100 ms inside the pipeline and 0.3–0.5 s per warm request including worker start.
+
+Since Phase 11 there is a second, much smaller request: a fruit answers a match (`POST respond-to-match`). It reads the pair, decides what the answer does, and writes it in one transaction. Its contract is in [Phase 11](#phase-11--accept-or-decline-a-pear-leaves-the-pool).
 
 ### Response contract
 
@@ -215,9 +219,10 @@ The challenge asks you to justify every design decision. These are the ones this
 | 11 | **A least-privilege database user for the functions**; root only for setup | The functions sign in as a database-level `EDITOR`. Root credentials live in the root `.env`, are read only by `surrealdb/setup.ts`, and never reach the edge runtime. |
 | 12 | **Record ids generated in the app** (`fruit:apple_<32 hex>`) | SurrealDB's random ids may start with a digit and are then rendered with escape brackets (`fruit:⟨6t0z…⟩`), which is awkward in JSON and URLs. A letter prefix avoids it and makes ids readable. |
 | 13 | **Everything is idempotent** | The setup script can be re-run at any time; migrations are recorded and applied once; seed fruits have stable ids; edge writes use `INSERT RELATION IGNORE`, so two fruits arriving in the same instant cannot fail each other on the unique index. |
-| 14 | **A matched fruit stays in the pool** | A match here is a ranked proposal, not a reservation. Removing fruits needs an accept/decline step that does not exist yet (section 8). |
+| 14 | **A matched fruit stays in the pool until both sides have said yes** | A match is a ranked proposal, not a reservation, so being proposed takes nobody out. Since Phase 11 each fruit of a told pair can accept or decline; when both accept they are a pear and leave the pool (decision 17). |
 | 15 | **Additive rollout** | Phases 1–5 only add files. The endpoints change in exactly one place (Phase 6, two 15-line files), so the rollback is one `git checkout`. |
 | 16 | **Both parties are told, each in its own message; only the best partner; both written at the same time** (Phase 9) | The goal has two halves: match the fruits, and tell both sides. The partner did not ask for anything, so its message has its own instructions and a prompt holding only that one pairing, seen from its side. Ranks 2 to 5 are alternatives offered to the arriving fruit, not matches that were made, so they are not told. The two model calls run in parallel, so the request takes as long as the slower one, and each falls back to its own template without affecting the other. |
+| 17 | **Accept or decline: one final answer per fruit; a pear is exclusive, and the database enforces it** (Phase 11) | A pear needs a yes from both; one no closes the match. The other half of a pear is stored on the fruit under a `UNIQUE` index, so no fruit can be claimed twice whatever the application does, and the pool query is one indexed filter. What an answer does is a pure function; the write is a compare-and-set in one transaction, retried when another answer lands in between. |
 
 ### The scoring formula, with one worked example
 
@@ -258,6 +263,7 @@ Each of these was hit while verifying this guide. The phases are written to avoi
 | 6 | **SurrealDB 4 will not add a required field to a schemafull table that has rows.** | `Cannot change field … the table is SCHEMAFULL … and has rows, and the field's TYPE does not accept NONE: add MIGRATE EXISTING ROWS` | Never edit a migration that has been applied. Add `002_*.surql`; make new fields `option<…>` or give them a `MIGRATE EXISTING ROWS` clause. |
 | 7 | **SurrealDB root credentials are fixed on first start.** They are stored in the data volume. | You changed `SURREAL_ROOT_PASS` in `.env` and setup now fails with `There was a problem with authentication` | Use the original password, or reset the volume with `docker compose down -v` (this deletes all data; re-run `pnpm db:setup`). |
 | 8 | **`ai` reads the hostname at import time.** Only under the Deno CLI, not in the edge runtime. | `NotCapable: Requires sys access to "hostname"` when a local script imports `llm/narrator.ts` | Add `--allow-sys` to that one command. No test in this guide imports the narrator, so the test script does not need it. |
+| 9 | **`deno fmt` over all of `_shared/` reformats the scaffold files.** `generateFruit.ts` and its test are not written in Deno's default style. | `git status` shows two files you did not mean to change, with hundreds of changed lines | Run the formatter on named files or folders (`db/`, `matching/`, `llm/`, the file you edited), never on `_shared/` as a whole. If it happened: `git checkout -- supabase/functions/_shared/generateFruit.ts supabase/functions/_shared/generateFruit.test.ts`. |
 
 ---
 
@@ -308,7 +314,7 @@ Each of these was hit while verifying this guide. The phases are written to avoi
         └── llm/narrator.ts               NEW   step 5
 ```
 
-Not touched in Phases 0–7: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit.ts` and its 24 tests. Phase 8 builds the frontend and fixes one fault in `generateFruit.ts`; its file list is in that phase. Phase 9 adds `surrealdb/migrations/003_tell_both_parties.surql` and edits seven files in `_shared/` and six in `frontend/`; they are listed in that phase. Phase 10 adds `surrealdb/migrations/004_address_old_results.surql` and the fruit page in `frontend/`; no edge-function code changes.
+Not touched in Phases 0–7: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit.ts` and its 24 tests. Phase 8 builds the frontend and fixes one fault in `generateFruit.ts`; its file list is in that phase. Phase 9 adds `surrealdb/migrations/003_tell_both_parties.surql` and edits seven files in `_shared/` and six in `frontend/`; they are listed in that phase. Phase 10 adds `surrealdb/migrations/004_address_old_results.surql` and the fruit page in `frontend/`; no edge-function code changes. Phase 11 adds `surrealdb/migrations/005_accept_decline.surql`, the edge function `supabase/functions/respond-to-match/` and five files in `_shared/`, and edits `supabase/config.toml`; the full list is in that phase.
 
 ---
 
@@ -653,6 +659,34 @@ export interface RankedMatch {
 }
 
 // ---------------------------------------------------------------------------
+// Answering a match
+// ---------------------------------------------------------------------------
+
+/** What one fruit said to a match it was told about. An answer is final. */
+export type MatchDecision = "accepted" | "declined";
+
+/**
+ * open: at least one answer is missing, and nobody has said no.
+ * paired: both accepted — the two are a pear and leave the pool.
+ * declined: one of them said no.
+ * withdrawn: one of them became a pear with someone else first.
+ */
+export type MatchStatus = "open" | "paired" | "declined" | "withdrawn";
+
+/** A pair both fruits were told about, and what they have answered so far. */
+export interface MatchState {
+  appleId: string;
+  orangeId: string;
+  mutualScore: number;
+  /** When both were told; from then on each of them can answer. */
+  toldAt: string;
+  decisions: Record<FruitType, MatchDecision | null>;
+  status: MatchStatus;
+  /** When the pair stopped being open; null while it is. */
+  closedAt: string | null;
+}
+
+// ---------------------------------------------------------------------------
 // LLM narration
 // ---------------------------------------------------------------------------
 
@@ -731,6 +765,7 @@ export interface NewConversation {
 
 export interface FruitStore {
   save(input: NewFruit): Promise<StoredFruit>;
+  /** The pool: every fruit of this type that is not part of a pear. */
   listByType(type: FruitType): Promise<StoredFruit[]>;
 }
 
@@ -745,6 +780,35 @@ export interface MatchStore {
 export interface ConversationStore {
   /** Persists the conversation and its messages atomically; returns the conversation id. */
   save(input: NewConversation): Promise<string>;
+}
+
+/** What became of an attempt to store an answer. */
+export type MatchWrite =
+  | { kind: "applied"; state: MatchState }
+  /** Someone else answered in between: read the pair again and decide again. */
+  | { kind: "changed" }
+  /** One of the two fruits is already part of a pear. */
+  | { kind: "unavailable" };
+
+export interface MatchResponseStore {
+  /**
+   * The pair of these two fruits, if both were told about it, and which of
+   * the two `fruitId` is. Null when there is no such pair.
+   */
+  find(
+    fruitId: string,
+    partnerId: string,
+  ): Promise<{ side: FruitType; state: MatchState } | null>;
+  /**
+   * Stores `next` only if the pair is still exactly as `expected` describes
+   * it. When `next` is a pear, both fruits leave the pool and their other
+   * open proposals are withdrawn, all or nothing.
+   */
+  apply(change: {
+    side: FruitType;
+    expected: MatchState;
+    next: MatchState;
+  }): Promise<MatchWrite>;
 }
 
 /** Neither method throws: implementations fall back to a deterministic message. */
@@ -1013,6 +1077,12 @@ const CONSUMERS: Record<string, string[]> = {
     "ai",
     "@ai-sdk/anthropic",
   ],
+  "../respond-to-match/deno.json": [
+    "@supabase/functions-js",
+    "surrealdb",
+    "ai",
+    "@ai-sdk/anthropic",
+  ],
   "../../../surrealdb/deno.json": ["surrealdb"],
 };
 
@@ -1245,10 +1315,13 @@ export function createFruitStore(db: Surreal): FruitStore {
     },
 
     async listByType(type: FruitType): Promise<StoredFruit[]> {
+      // A fruit that is half of a pear has left the pool: it is not proposed
+      // to anyone any more. OMIT keeps the rows the shape of a StoredFruit.
       const [fruits] = await db
-        .query<[StoredFruit[]]>("SELECT * FROM fruit WHERE type = $type", {
-          type,
-        })
+        .query<[StoredFruit[]]>(
+          "SELECT * OMIT pairedWith, pairedAt FROM fruit WHERE type = $type AND pairedWith = NONE",
+          { type },
+        )
         .json();
       return fruits;
     },
@@ -2617,9 +2690,22 @@ export function createConversationStore(db: Surreal): ConversationStore {
              recipient: $message.recipient,
            };
          };
+         -- Both fruits have now been told about this pair: from here on each
+         -- of them can answer it. One of the two statements finds the edge,
+         -- whichever of the fruits is the apple.
+         IF $partner != NONE {
+           LET $now = time::now();
+           UPDATE matched_with SET toldAt = $now
+             WHERE in = $fruit AND out = $partner AND toldAt = NONE RETURN NONE;
+           UPDATE matched_with SET toldAt = $now
+             WHERE in = $partner AND out = $fruit AND toldAt = NONE RETURN NONE;
+         };
          COMMIT TRANSACTION;`,
         {
           id: new RecordId("conversation", key),
+          fruit: new StringRecordId(fruitId),
+          // Absent when nobody else was told: the query then skips the edge.
+          partner: partner ? new StringRecordId(partner.fruitId) : undefined,
           conversation: {
             ...summary,
             ...withoutNulls({ topScore, poolMeanScore }),
@@ -3258,8 +3344,9 @@ Deno.test("a storage failure propagates so the handler can return 500", async ()
 
 ```ts
 /**
- * HTTP entry point shared by get-incoming-apple and get-incoming-orange.
- * Composition root: the only place where adapters are wired to the pipeline.
+ * HTTP entry points of the edge functions: get-incoming-apple and
+ * get-incoming-orange share one handler, respond-to-match has the other.
+ * Composition root: the only place where adapters are wired to the use cases.
  */
 import type { FruitType } from "./generateFruit.ts";
 import { loadConfig } from "./config.ts";
@@ -3267,8 +3354,10 @@ import { DatabaseUnavailableError, withDb } from "./db/client.ts";
 import { createConversationStore } from "./db/conversationStore.ts";
 import { createFruitStore } from "./db/fruitStore.ts";
 import { createMatchStore } from "./db/matchStore.ts";
+import { createMatchResponseStore } from "./db/responseStore.ts";
 import { createLlmNarrator } from "./llm/narrator.ts";
 import { processIncomingFruit } from "./pipeline.ts";
+import { parseRespondRequest, respondToMatch } from "./respond.ts";
 
 // CORS headers for local development
 export const corsHeaders = {
@@ -3313,6 +3402,81 @@ export function createIncomingFruitHandler(type: FruitType) {
           details: error instanceof Error ? error.message : "Unknown error",
         },
         // 503 tells the caller "retry later"; everything else is our bug or config.
+        error instanceof DatabaseUnavailableError ? 503 : 500,
+      );
+    }
+  };
+}
+
+const CONFLICTS: Record<string, string> = {
+  already_answered: "This fruit has already given the opposite answer.",
+  closed: "This match is closed and takes no new answer.",
+  unavailable: "One of the two fruits is already part of a pear.",
+};
+
+/**
+ * A fruit answers a match it was told about.
+ * POST { fruitId, partnerId, decision: "accept" | "decline" }
+ *   200  the answer is stored (or had been given before: "changed": false)
+ *   400  the body is not a valid answer
+ *   404  these two fruits were not told about a match with each other
+ *   409  the match can no longer take this answer; the body says why
+ */
+export function createMatchResponseHandler() {
+  return async (req: Request): Promise<Response> => {
+    if (req.method === "OPTIONS") {
+      return new Response("ok", { headers: corsHeaders });
+    }
+    if (req.method !== "POST") {
+      return json(
+        { error: "Method not allowed", details: "Answer a match with POST." },
+        405,
+      );
+    }
+
+    const parsed = parseRespondRequest(await req.json().catch(() => undefined));
+    if (!parsed.ok) {
+      return json({ error: "Invalid request", details: parsed.details }, 400);
+    }
+    const { input } = parsed;
+
+    try {
+      const config = loadConfig();
+      const result = await withDb(
+        config.surreal,
+        (db) =>
+          respondToMatch(input, { matches: createMatchResponseStore(db) }),
+      );
+      if (result.kind === "not_found") {
+        return json({
+          error: "No such match",
+          details:
+            "These two fruits were not told about a match with each other.",
+        }, 404);
+      }
+      if (result.kind === "conflict") {
+        return json({
+          error: "The match cannot take this answer",
+          details: CONFLICTS[result.reason],
+          reason: result.reason,
+          side: result.side,
+          match: result.match,
+        }, 409);
+      }
+      return json({
+        fruitId: input.fruitId,
+        partnerId: input.partnerId,
+        side: result.side,
+        changed: result.changed,
+        match: result.match,
+      }, 200);
+    } catch (error) {
+      console.error("Error answering a match:", error);
+      return json(
+        {
+          error: "Failed to answer the match",
+          details: error instanceof Error ? error.message : "Unknown error",
+        },
         error instanceof DatabaseUnavailableError ? 503 : 500,
       );
     }
@@ -3829,7 +3993,7 @@ Cost: a conversation with a match is now two model calls, about $0.035 instead o
 
 - **The partner is told once per newcomer.** A seed fruit that is the best match of many arrivals collects one message from each. Nothing groups or limits them yet.
 - **"Told" means written and stored.** There is no delivery channel: the message is in SurrealDB and on the dashboard, in the conversation of the fruit that arrived. A view of one fruit's inbox was added in [Phase 10](#phase-10--a-fruits-inbox).
-- **The partner cannot answer.** Accepting or declining is still on the roadmap.
+- **The partner cannot answer.** Added in [Phase 11](#phase-11--accept-or-decline-a-pear-leaves-the-pool): each fruit accepts or declines on its own page.
 - **Conversations from before this phase stay one-sided.** Their partners were never told, and nothing back-fills them.
 
 ---
@@ -3958,11 +4122,219 @@ Cost of this phase's verification: 4 model calls (the two conversations of the l
 
 ### Phase 10 limits
 
-- **An inbox is a view, not a delivery.** Nothing is sent anywhere, there is no read/unread state, and a fruit cannot answer. Accepting or declining a match is the next part on the roadmap, and this page is where it would happen.
+- **An inbox is a view, not a delivery.** Nothing is sent anywhere and there is no read/unread state. (Answering a match from this page was added in [Phase 11](#phase-11--accept-or-decline-a-pear-leaves-the-pool).)
 - **No directory of all fruits.** A fruit's page is reached from its name, or from the eight busiest inboxes. A fruit that is named nowhere on screen can only be opened by its address.
 - **Pages are offsets.** A message that arrives while someone is reading moves the later pages by one.
 - **Tested up to 49 messages in one inbox**, not thousands.
 - **When SurrealDB is down the page answers 200 with an explanation**, as the dashboard does, not 503.
+
+---
+
+## Phase 11 — Accept or decline; a pear leaves the pool
+
+> **Status: ✅ Done on 2026-12-13** — commits `339c2cb` (schema, edge function, pool) and `1bbcc70` (dashboard) on `feat/steps-3-5`.
+> - A match both fruits were told about can now be answered by each of them. A yes from both makes a pear: the two leave the pool and are no longer proposed to anyone. Until now a match was a proposal and nothing more.
+> - 83 backend tests and 56 frontend tests pass; `pnpm functions:check`, frontend `pnpm lint`, `pnpm typecheck` and `pnpm build` pass.
+> - Verified in throwaway namespaces (a spike, 40 handler checks run five times, 53 browser checks), on the local data through the real edge runtime (one pear, one decline), and by running the earlier checks again (49 + 19 + 40 + 18). Details under [Phase 11 verification record](#phase-11-verification-record).
+
+Like Phases 8 to 10, this is a record of what was built and why. The commits above are the diff; the code blocks in Phases 2, 3, 5 and 6 show the changed files as they are now.
+
+### What an answer does
+
+| Where the match stands | What happened | What follows |
+| --- | --- | --- |
+| **Open** | Both fruits were told (Phase 9). One of them may already have said yes | Each of them can still answer |
+| **A pear** | Both said yes | Both leave the pool: they are not compared with new arrivals any more. Every other open proposal either of them is part of is withdrawn |
+| **Declined** | One of them said no | The match is closed. Both stay in the pool; their other proposals are untouched |
+| **Withdrawn** | One of the two became a pear with someone else first | The match is closed. An answer already given stays on record |
+
+An answer is final: a yes cannot be turned into a no. The same answer sent twice is accepted and changes nothing, so a repeated request is harmless.
+
+Who answers? The fruits are simulated, so the person at the dashboard answers for a fruit, on that fruit's page. Each inbox entry about a match shows where it stands and what each side said; while the fruit has not answered an open match, it offers **Accept** and **Decline**.
+
+```
+  fruit page (browser)
+        │  POST /api/matches/respond   { fruitId, partnerId, decision }
+        ▼
+  Next.js server                     checks the body, refuses other origins
+        │  POST /functions/v1/respond-to-match
+        ▼
+  respond-to-match/index.ts          thin: Deno.serve(createMatchResponseHandler())
+        ▼
+  _shared/respond.ts                 find the pair → decide → store; knows no HTTP, no DB
+        ├── matching/decision.ts     what an answer does (pure)
+        └── MatchResponseStore  ──►  db/responseStore.ts  ──►  SurrealDB, one transaction
+```
+
+The edge function, called directly:
+
+```bash
+curl -s http://127.0.0.1:54321/functions/v1/respond-to-match -H "Content-Type: application/json" \
+  -d '{"fruitId":"fruit:seed_orange_12","partnerId":"fruit:apple_24ec9072a9df485e93a08cc2d72e5a09","decision":"accept"}'
+```
+
+| Status | Meaning |
+| --- | --- |
+| `200` | Stored: `{ fruitId, partnerId, side, changed, match: { appleId, orangeId, mutualScore, toldAt, decisions: { apple, orange }, status, closedAt } }`. `changed` is `false` when the fruit had already given this answer |
+| `400` | The body is not an answer; `details` says which part |
+| `404` | These two fruits were not told about a match with each other |
+| `405` | Anything but `POST` and `OPTIONS` |
+| `409` | The match cannot take this answer. `reason` is `already_answered` (the opposite answer was given), `closed`, or `unavailable` (one of the two is already half of a pear); `match` is the current state |
+| `503` / `500` | SurrealDB cannot be reached / anything else |
+
+### Decisions
+
+| Decision | Why |
+| --- | --- |
+| **Only a pair both fruits were told about can be answered** (`toldAt` on the edge) | Ranks 2 to 5 were shown to the arriving fruit alone; the other side never heard of them, so it could not answer. `toldAt` is written in the same transaction that stores the two messages, so "told" and "answerable" cannot drift apart. |
+| **One answer per fruit, final; the same answer again is a no-op** | A pear takes two fruits out of the pool. If a yes could be withdrawn afterwards, a pear could come apart after others were turned away because of it. Idempotence makes a retried request safe. |
+| **A pear needs a yes from both; one no closes the match** | It is a match between two parties. A no does not trigger the next-best proposal: that would be a new message to a fruit about a pairing it was not asked about (see limits). |
+| **The other half of a pear is stored on the fruit** (`pairedWith`), **under a `UNIQUE` index** | The pool query becomes `WHERE type = $type AND pairedWith = NONE`, one indexed filter. And the database itself refuses a second claim on a fruit, whatever the application does. This changes decision 14: a matched fruit stays in the pool only until both sides have said yes. |
+| **On a pear, every other open proposal of the two is withdrawn, in the same transaction** | Otherwise a fruit that is gone could still be answered. The fruits on the other end see why on their own page. In the local data two pears withdrew 19 proposals, one of which both fruits had been told about. |
+| **What an answer does is a pure function** (`matching/decision.ts`); **the write is a compare-and-set** | The rules are unit-tested without a database. The store writes the new state only if the pair is still as it was read; if not, the use case reads again and decides again, up to three times. |
+| **Two writers at once are settled by the database** | Measured on SurrealDB 4.1: when two transactions pair the same fruit at the same moment, one commits and the other fails with `Transaction write conflict. This transaction can be retried`. On the retry the loser finds the match withdrawn and answers 409. Six rounds through the handlers, eight in the spike: exactly one pear every time. |
+| **"Open" is an absent field, not a value** | New fields on tables with rows must accept `NONE` (trap 6). The 172 edges written before this phase are open without having been touched. |
+| **A new edge function, not a write from the dashboard** | The dashboard keeps signing in as the read-only `VIEWER`. The answer goes browser → Next.js route → `respond-to-match`, as starting a conversation does, and the route refuses other origins: an answer is final. |
+| **The same ports-and-adapters shape as the pipeline** (`respond.ts`, `MatchResponseStore`, `db/responseStore.ts`) | Rule 3 of section 8. The use case is tested with an in-memory pair, including the cases where another answer lands between read and write. |
+| **Ids from a request are checked against the two shapes this system produces** (`ids.ts`), then bound as parameters | Nothing else reaches a query. |
+| **The matchmaker writes nothing when a match is answered** | No model call, no new message. The outcome is state, shown on both fruits' pages, in the conversation and on the dashboard. Telling the fruits in words is on the roadmap. |
+| **Three tiles and a table for outcomes** | "Great pears" is about scores; "Pears made" is about what the fruits actually said. The table lists the latest matches both were told about with each side's answer, and every fruit links to the page where it answers. |
+
+### Schema
+
+`surrealdb/migrations/005_accept_decline.surql`:
+
+```surql
+-- 005_accept_decline — both fruits can answer a match; a pear leaves the pool
+--
+-- Until now a match was a proposal and nothing more: both fruits were told,
+-- and that was the end of it. From here on each of them can accept or decline.
+-- When both accept, the two are a pear: they leave the pool and are no longer
+-- proposed to anyone.
+--
+-- Everything is optional (see trap 6): edges and fruits written before this
+-- migration simply have no answer yet.
+
+-- When both fruits were told about this pair. Only such a pair can be answered:
+-- the lower-ranked proposals were shown to the arriving fruit alone.
+DEFINE FIELD IF NOT EXISTS toldAt ON matched_with TYPE option<datetime>;
+
+-- What each side answered, and when.
+DEFINE FIELD IF NOT EXISTS appleDecision   ON matched_with TYPE option<'accepted' | 'declined'>;
+DEFINE FIELD IF NOT EXISTS orangeDecision  ON matched_with TYPE option<'accepted' | 'declined'>;
+DEFINE FIELD IF NOT EXISTS appleDecidedAt  ON matched_with TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS orangeDecidedAt ON matched_with TYPE option<datetime>;
+
+-- Absent while the pair is open.
+--   paired     both accepted
+--   declined   one of them said no
+--   withdrawn  one of them became a pear with someone else first
+DEFINE FIELD IF NOT EXISTS status   ON matched_with TYPE option<'paired' | 'declined' | 'withdrawn'>;
+DEFINE FIELD IF NOT EXISTS closedAt ON matched_with TYPE option<datetime>;
+
+DEFINE INDEX IF NOT EXISTS matched_with_told_idx ON matched_with FIELDS toldAt;
+
+-- The other half of a pear. A fruit without it is in the pool.
+-- UNIQUE is the guarantee that no fruit is claimed twice, whatever the
+-- application does: the database refuses the second claim.
+DEFINE FIELD IF NOT EXISTS pairedWith ON fruit TYPE option<record<fruit>>;
+DEFINE FIELD IF NOT EXISTS pairedAt   ON fruit TYPE option<datetime>;
+DEFINE INDEX IF NOT EXISTS fruit_paired_with_idx ON fruit FIELDS pairedWith UNIQUE;
+
+-- Pairs both fruits were already told about (since 003) become answerable.
+-- Safe to run again: it only touches edges that are not marked yet.
+FOR $told IN (SELECT fruit, partner, createdAt FROM conversation WHERE partner != NONE) {
+  UPDATE matched_with SET toldAt = $told.createdAt
+    WHERE in = $told.fruit AND out = $told.partner AND toldAt = NONE RETURN NONE;
+  UPDATE matched_with SET toldAt = $told.createdAt
+    WHERE in = $told.partner AND out = $told.fruit AND toldAt = NONE RETURN NONE;
+};
+```
+
+Apply it with `pnpm db:setup` (safe to re-run). It marks the pairs that were told since Phase 9 as answerable.
+
+### Files
+
+```
+surrealdb/migrations/005_accept_decline.surql        NEW   answers, status, toldAt; pairedWith (UNIQUE)
+supabase/
+├── config.toml                                      EDIT  [functions.respond-to-match]
+└── functions/
+    ├── respond-to-match/
+    │   ├── index.ts                                 NEW   the edge function (thin)
+    │   └── deno.json                                NEW   same pins as the other functions
+    └── _shared/
+        ├── respond.ts (+ .test.ts)                  NEW   the use case; request parsing (12 tests)
+        ├── matching/decision.ts (+ .test.ts)        NEW   what an answer does (7 tests)
+        ├── db/responseStore.ts (+ .test.ts)         NEW   find; compare-and-set in one transaction (4 tests)
+        ├── ids.ts                                   NEW   the shapes of a fruit's record id
+        ├── domain.ts                                EDIT  MatchDecision, MatchStatus, MatchState, MatchResponseStore
+        ├── http.ts                                  EDIT  + createMatchResponseHandler
+        ├── db/fruitStore.ts                         EDIT  the pool excludes pears
+        ├── db/conversationStore.ts                  EDIT  marks the told pair (toldAt)
+        └── importMaps.test.ts                       EDIT  guards the new function's pins
+package.json                                         EDIT  functions:check also checks respond-to-match
+frontend/
+├── app/
+│   ├── api/matches/respond/route.ts                 NEW   POST: answer a match
+│   ├── api/conversations/route.ts                   EDIT  shares the origin check
+│   ├── globals.css                                  EDIT  .btn-sm
+│   └── dashboard/
+│       ├── page.tsx                                 EDIT  pool count; the answers table
+│       └── components/
+│           ├── match-answer.tsx                     NEW   answers of one match; Accept / Decline (client)
+│           ├── answer-marks.tsx                     NEW   "✓ yes", "✕ no", "… not yet"; status chip
+│           ├── told-pairs.tsx                       NEW   "Matches and their answers"
+│           ├── fruit-inbox.tsx                      EDIT  pear banner; answers in each entry
+│           ├── conversation-view.tsx                EDIT  what the two answered
+│           └── kpi-row.tsx                          EDIT  three more tiles
+└── lib/
+    ├── answers-model.ts (+ .test.ts)                NEW   rows → answers; the request check (pure, 11 tests)
+    ├── dashboard-model.ts, inbox-model.ts           EDIT  answers, pears, the pool (+7 tests)
+    ├── format.ts, types.ts                          EDIT  words and icons for answers; new view models
+    └── server/
+        ├── functions.ts                             EDIT  one way to call a function; + answerMatch
+        ├── origin.ts                                NEW   refuse cross-origin writes
+        └── queries.ts                               EDIT  statements 13 and 14; answers on the fruit page
+```
+
+### Phase 11 verification record
+
+- **Unit tests.** Backend 83 (60 before): every transition of `decide`, including that it never changes the state it is given; the use case against an in-memory pair (the other fruit answers in between; the match is withdrawn in between; a pear that cannot be made; giving up after three tries); request parsing with 14 bodies that must be refused; the adapter's mapping of expected write failures. Frontend 56 (37 before).
+- **Spike, in a throwaway namespace.** A `UNIQUE` index over a field that is absent on every row is accepted and new rows can still be created; a second claim on a fruit is refused (`Database index fruit_paired_with_idx already contains …`); the compare-and-set with `THROW` rolls back completely; of two simultaneous pairings exactly one commits, in 8 of 8 rounds.
+- **The real handlers, in a throwaway namespace, 40 checks, run five times, all pass.** Arrivals mark the told pair and only that pair. Nine requests that are not an answer get 405, 400 or 404 and write nothing. A first yes is stored with its time and nothing else changes; the same yes again is `changed: false`; the opposite is 409. The second yes makes a pear: both fruits point at each other with the same time, every other open proposal of the two is withdrawn, a waiting fruit's own yes stays on record. An answer to a taken fruit is 409; a pear is not undone by a late no. A new apple then finds no orange (`candidatesConsidered: 0`), and a new orange is compared with every apple except the paired one. A no closes the match and leaves both in the pool. An orange accepting two apples at the same moment: exactly one pear and one 409, 6 of 6 rounds. The same yes three times at once: all 200, exactly one changed something.
+- **Migration 005 on the local database.** Told pairs 0 → 8, one for each of the 8 conversations that told a partner, none of them other than a rank-1 pair with a score above 0. Fruits (75) and edges (172) unchanged; a checksum over every edge's pair, rank, score and time is identical before and after. A second `pnpm db:setup` reports it as already applied.
+- **The real edge runtime.** `supabase functions serve` picked up the new function by itself. Through it: 400, 405, 200 for `OPTIONS`, 404.
+- **Without the migration**, in a throwaway namespace: an arrival that has a partner to tell answers `500` with `Found field 'toldAt', but no such field exists for table 'matched_with'` and writes no conversation; answering a match answers 404. Both are in [Troubleshooting](#7-troubleshooting).
+- **The whole flow in a browser, on throwaway data, 53 checks, all pass.** Every click went browser → Next.js route → the real handler → SurrealDB (production build on port 3001, the handlers on a local port, no model call). Three apples are told about one orange; the first accepts (buttons gone, "waiting for seed_orange_01", stored across a reload); the orange sees that yes, accepts, and is a pear with a banner; its two other matches read "withdrawn: this orange became a pear with …"; the other apples see why on their own pages. Dashboard: "1 of 3" pears, 100% yes, "2 of 4" in the pool, the table with one pear and two withdrawn. A new apple is then compared with 0 oranges, a new orange with 3 apples of 4. A no is shown to both sides. Then a stale page: the other fruit declines behind its back, Accept is refused with the reason shown in the page, and the page reloads into the real state. Final tiles: "1 of 5", 60% (3 yes, 2 no), "5 of 7". No horizontal overflow at 820 and 390 px.
+- **On the local data, through the real edge runtime.** One pear (apple_24ec9072 and seed_orange_12, each accepting on its page) and one decline (seed_orange_16). The apple's other match, with a later orange, became withdrawn, and that orange's page says who the apple went with. 17 of 21 checks passed; the other four were not faults of the product: one was an operator-precedence mistake in the check itself (the page was confirmed afterwards), three compared totals that moved because another client was using the system at the same time (see below). Afterwards the dashboard agreed with the database figure for figure: 11 told = 2 pears + 2 declined + 1 withdrawn + 6 open; 4 yes and 2 no; 74 of 78 in the pool.
+- **A pear has left the pool, in the real pipeline.** The three arrivals after the first real pear were each compared with 37 fruits, not 38. No edge written after it involves either of its fruits, and no open proposal of theirs is left.
+- **Failure checks, 18 in the browser, all pass.** The 15 from Phase 10, plus: answering while the edge functions are unreachable says "Not stored" with the reason, gives the buttons back, and a reload shows the match unchanged. The new route by `curl`: empty body and a wrong decision 400, another origin 403, no such match 404, `GET` 405.
+- **Earlier checks, run again.** Inbox 49 of 49, Phase 9 stored conversations 19 of 19, live flow 40 of 40 (two real conversations, both messages by the model).
+- **Looked at.** A fruit page with a pear and withdrawn matches, and the dashboard with nine tiles and the answers table.
+
+Not everything went straight:
+
+| What | Detail |
+| --- | --- |
+| A gap before the colon | The browser check expected "apple_e6c46b97: ✓ yes" and found "apple_e6c46b97 : ✓ yes". The name and its colon were separate flex items. Fixed by keeping them together. |
+| The formatter touched two scaffold files | `deno fmt` over all of `_shared/` reformatted `generateFruit.ts` and its test. Reverted at once; the formatter is now run on named paths only (trap 9). |
+| One browser run of three failed six checks | In the second full run, six checks read page content as if it were not rendered (text without the line breaks layout gives it). The third run passed all 53, and 50 further loads of the dashboard in varied sequences were rendered every time, also when read after 0.7 s. Not reproduced, so not explained; recorded here rather than left out. |
+| Wrong expectations in the checks | The first handler run "failed" 4 of 39: a fifth apple had arrived (one scored 0 and was correctly not told), and a count over no rows returns a zero row. The checks were corrected, not the code. |
+| Another client during verification | While the local-data checks ran, something else used the system: two arrivals called the edge functions directly, and the dashboard server log shows a burst of nine answers within 0.4 s and one more arrival. They are not from this verification. They made a second pear and a second decline, which is why the local data shows two of each. |
+
+Cost of this phase's verification: 4 model calls (the two conversations of the live flow), about $0.07. Everything in the throwaway namespaces used the template.
+
+Left in the local database by this verification: one pear, one decline, two conversations. Answers are final, so the only way back is a fresh volume (`docker compose down -v`, then `pnpm db:up && pnpm db:setup`).
+
+### Phase 11 limits
+
+- **No way back.** An answer cannot be changed and a pear cannot be dissolved.
+- **A no ends there.** The fruit that was turned down is not offered its next-best partner, and nobody is written to: both learn the outcome only on their pages.
+- **Anyone at the dashboard can answer for any fruit.** There is no authentication (as in Phase 8); the route only refuses other origins.
+- **The pool only shrinks.** Seed fruits can become pears too; with every pear the remaining fruits have fewer candidates.
+- **"Great pears" and "Pears made" are different things.** The first counts arrivals whose best proposal scores 80% or more; the second counts matches both fruits said yes to.
+- **Answering while SurrealDB is down** goes through the same code path as starting a conversation (503), but was not exercised through the page.
 
 ---
 
@@ -3989,6 +4361,9 @@ Cost of this phase's verification: 4 model calls (the two conversations of the l
 | `pnpm db:setup` says `Missing environment variable SURREAL_DASHBOARD_USER` | The root `.env` predates Phase 8 | Add the two `SURREAL_DASHBOARD_*` lines from `.env.example` |
 | A function answers `500` with `Found field 'partner', but no such field exists for table 'conversation'` | The code is at Phase 9 but migration `003` has not been applied to this database | `pnpm db:setup`. The fruit and its match edges of the failed request are already stored (steps 3 and 4 had run); only its conversation is missing, because that write is all-or-nothing |
 | A fruit that arrived before Phase 9 has an empty inbox, although its conversation shows the matchmaker's answer | Migration `004` has not been applied: its result has no recipient yet | `pnpm db:setup` |
+| A function answers `500` with `Found field 'toldAt', but no such field exists for table 'matched_with'` | The code is at Phase 11 but migration `005` has not been applied | `pnpm db:setup`. As with `003`, the fruit and its edges of the failed request are stored; its conversation is not |
+| Answering a match gives `404` "These two fruits were not told about a match with each other" although the conversation shows both messages | Migration `005` has not been applied, so no pair is marked as told | `pnpm db:setup` |
+| Answering a match gives `409` | The match changed since the page was loaded: the other fruit said no, one of the two became a pear elsewhere, or this fruit already gave the opposite answer. `reason` says which | Nothing to fix. The page reloads itself into the current state |
 | `/dashboard/fruits/apple_86b16c4c` says "That fruit does not exist" | The address needs the fruit's full key (`apple_` plus 32 hex digits, or `seed_orange_07`); the short name shown on screen is not a key | Open the page from the fruit's name on the dashboard, or use the key from its record id |
 | Editor shows unresolved `surrealdb` import in `surrealdb/setup.ts` | Deno not enabled for that folder | Phase 2 step 4, then "Deno: Restart Language Server" |
 | On Linux: functions cannot resolve `host.docker.internal` | Docker Engine without Docker Desktop does not define it | Attach SurrealDB to the Supabase network instead: add `networks: [supabase]` to the service and a top-level `networks: { supabase: { external: true, name: supabase_network_coding-challenge-jan26 } }`, start Supabase first, and use `SURREAL_URL=http://matchmaking_surrealdb:8000`. Not verified; this guide was verified on Docker Desktop for macOS. |
@@ -3997,13 +4372,15 @@ Cost of this phase's verification: 4 model calls (the two conversations of the l
 
 ## 8. Roadmap: the parts that come next
 
-The structure above was chosen so that each of these is an addition, not a rewrite. Six parts that used to be listed here are done: the dashboard metrics, the conversation visualization, the quality metrics and shared types (Phase 8), telling both parties (Phase 9), and a fruit's inbox (Phase 10). Nothing that remains in this section has been built or verified; it says where each part plugs in.
+The structure above was chosen so that each of these is an addition, not a rewrite. Seven parts that used to be listed here are done: the dashboard metrics, the conversation visualization, the quality metrics and shared types (Phase 8), telling both parties (Phase 9), a fruit's inbox (Phase 10), and accepting or declining with exclusive matches (Phase 11). Nothing that remains in this section has been built or verified; it says where each part plugs in.
 
 | Part | Where it plugs in | Notes |
 | --- | --- | --- |
 | **Telling equal scores apart** | The tie-breaks in `matching/rank.ts` | Found in Phase 4: 22 of the 40 seed fruits have several partners with the same best score. Options: add a closeness term (how near size and weight are to the middle of the wanted range), or present tied partners as equals instead of ranking them. Either way bump `ALGORITHM_VERSION`. |
 | **A directory of fruits** | A paged, searchable list over the `fruit` table, linking to the fruit pages from Phase 10 | Today a fruit's page is reached from its name on screen or from the eight busiest inboxes; a fruit named nowhere can only be opened by its address. |
-| **Accept / decline, exclusive matches** | A `status` field on `matched_with`; filter the candidate query | Decision 14 changes here: an accepted fruit leaves the pool. Both sides now know about the match (Phase 9), so both can be asked; the fruit's page (Phase 10) is where the answer would be given. It needs a write path, which the read-only dashboard user does not have: a route on the Next.js server that calls an edge function, as `POST /api/conversations` does. |
+| **Tell the fruits the outcome** | A third kind of matchmaker message, written when a match becomes a pear, is declined or is withdrawn; another method on `MatchNarrator`, called from `respond.ts` | Today the outcome is state on the fruits' pages and nobody is written to. It needs a new `kind` on `message`, which is a fixed list in an applied migration: redefine the field in a new migration. |
+| **After a no: the next best** | `respond.ts`, on a decline: promote the declined fruit's next open proposal and tell both | Decide first whether a fruit may hold several told matches at once; today it can, as the best match of several newcomers. |
+| **Who may answer** | The route `POST /api/matches/respond` and the edge function | Today anyone at the dashboard answers for any fruit. With real users the fruit's identity comes from the session, not from the request body. |
 | **LLM reads the fruit's words** | A new adapter next to `narrator.ts` that extracts structured preferences from `communication.preferences` | You hold the ground truth (`fruit.preferences`), so extraction accuracy is a metric you can compute exactly. |
 | **Trigger.dev** (listed in the README stack) | `processIncomingFruit` takes its dependencies as arguments and knows nothing about HTTP, so a task can call it | Natural first use: run step 5 as a retried background task and answer the HTTP request immediately. Trigger.dev tasks run on Node or Bun, not Deno, so the `.ts` import suffixes and the `deno.json` import maps need an equivalent in its build configuration. |
 | **Larger pools** | `FruitStore.listByType` | Pre-filter hard deal-breakers in the `WHERE` clause, add `LIMIT`, index the filtered fields. The scoring code does not change. |
@@ -4079,6 +4456,13 @@ SELECT count() AS told, count(partnerLlm.used = true) AS byModel FROM conversati
 SELECT recipient AS fruitId, recipient.type AS type, count() AS messages, time::max(createdAt) AS latestAt
   FROM message WHERE recipient != NONE GROUP BY fruitId, type ORDER BY messages DESC, latestAt DESC LIMIT 8;
 
+-- Accept / decline: every match both fruits were told about, and the pears
+SELECT in AS apple, out AS orange, mutualScore, appleDecision, orangeDecision, status, toldAt, closedAt
+  FROM matched_with WHERE toldAt != NONE ORDER BY toldAt DESC;
+SELECT id, pairedWith, pairedAt FROM fruit WHERE pairedWith != NONE ORDER BY pairedAt;
+-- The pool an arriving apple is compared with
+SELECT count() AS oranges FROM fruit WHERE type = 'orange' AND pairedWith = NONE GROUP ALL;
+
 -- All matches of one apple (graph hop), and of one orange
 SELECT VALUE ->matched_with.{ partner: out, rank, mutualScore } FROM ONLY fruit:seed_apple_01;
 SELECT VALUE <-matched_with.{ partner: in, rank, mutualScore } FROM ONLY fruit:seed_orange_01;
@@ -4108,6 +4492,7 @@ Verified by execution, in an isolated copy of this repository:
 - The LLM adapter against a local mock of the Anthropic API: request shape, a normal reply, a decline, a 500, a timeout, no key.
 - Telling both parties (Phase 9), in this repository: the two model requests overlap and each carries its own instructions; a failure of one message leaves the other untouched; six real two-party conversations, every message written by the model and read against the stored data; the dashboard shows both messages for new conversations and the single one for older conversations.
 - A fruit's inbox (Phase 10), in this repository: the page on the real data; a 49-message inbox across three pages; unknown and malformed addresses answering 404; the fruit page while the database is stopped; migration 004 in a throwaway namespace and on the local database.
+- Accept or decline (Phase 11), in this repository: every transition through the real handlers; two simultaneous pairings of one fruit ending as one pear; the whole flow in a browser on throwaway data; one pear and one decline on the local data through the real edge runtime; later arrivals no longer compared with the paired fruits.
 
 Not verified:
 
@@ -4115,6 +4500,7 @@ Not verified:
 - ~~`supabase functions serve --env-file …` itself.~~ Verified in Phase 6 in this repository: both `pnpm functions:serve` and the bare command load `supabase/functions/.env`, and an edit to that file takes effect without a restart.
 - Linux without Docker Desktop (see the last troubleshooting row).
 - Everything that remains in section 8.
+- Accept or decline under real load: the races were provoked with two and three simultaneous requests, not with many clients over time.
 - A fruit that is the best match of many arrivals in a short time: it gets one message per arrival. The inbox was checked with 49 such messages (written by the template), not with thousands, and not under concurrent arrivals.
 - The dashboard in a browser other than Chrome, and with a screen reader.
 - The dashboard against a deployed (non-local) Supabase or SurrealDB.

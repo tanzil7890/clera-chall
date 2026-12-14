@@ -73,6 +73,8 @@ Now that we have our data and access to it, we need to implement the core of our
    - **Both parties are told:** the fruit's best partner gets its own message, written at the same time and from its point of view (which of its wishes the newcomer meets, and the other way round)
    - Falls back to a deterministic template when no API key is set or the model is unavailable, so a request never fails because of the LLM
 
+**After the five steps** ✅ *Implemented:* each of the two fruits can **accept or decline** the match it was told about (edge function `respond-to-match`, logic in `_shared/respond.ts`). A yes from both makes a pear: the two leave the pool and are no longer proposed to anyone. One no closes the match.
+
 The five steps run in `_shared/pipeline.ts`; both edge functions call it through `_shared/http.ts`. Every run is also logged as a `conversation` with ordered `message` records, ready for the visualization. Design decisions, the data model and the verification record are in [docs/IMPLEMENTATION_GUIDE.md](docs/IMPLEMENTATION_GUIDE.md).
 
 #### Running the Backend Locally
@@ -97,6 +99,10 @@ pnpm functions:serve
 # Test the functions
 curl http://127.0.0.1:54321/functions/v1/get-incoming-apple -H "Content-Type: application/json" -d '{}'
 curl http://127.0.0.1:54321/functions/v1/get-incoming-orange -H "Content-Type: application/json" -d '{}'
+
+# A fruit answers a match both were told about (ids from the responses above)
+curl http://127.0.0.1:54321/functions/v1/respond-to-match -H "Content-Type: application/json" \
+  -d '{"fruitId":"fruit:…","partnerId":"fruit:…","decision":"accept"}'   # or "decline"
 
 # Run tests, type-check and lint
 pnpm functions:test
@@ -130,13 +136,13 @@ The frontend will be available at `http://localhost:3000`. The dashboard is at `
 
 To tie it all together, you will create a visualization (you may choose the medium) of this flow. In other words, it should be possible for us to "start a new conversation" and visualize the resulting "conversation".
 
-✅ *Implemented:* on the dashboard, **New apple** and **New orange** start a conversation. It is then replayed step by step as the exchange it was: the fruit introduces itself and says what it wants, the system stores it and compares it with the whole pool, every proposed partner is shown with its score and the outcome of each wish on both sides, and the matchmaker (the LLM) answers, first to the fruit that arrived and then to its best partner. Every conversation has its own URL and can be reopened from the list. Every fruit has its own page too, reached from its name anywhere on the dashboard: who it is, and its **inbox** — everything the matchmaker ever told it, whether it had just arrived or was the best match of a newcomer.
+✅ *Implemented:* on the dashboard, **New apple** and **New orange** start a conversation. It is then replayed step by step as the exchange it was: the fruit introduces itself and says what it wants, the system stores it and compares it with the whole pool, every proposed partner is shown with its score and the outcome of each wish on both sides, and the matchmaker (the LLM) answers, first to the fruit that arrived and then to its best partner. Every conversation has its own URL and can be reopened from the list. Every fruit has its own page too, reached from its name anywhere on the dashboard: who it is, and its **inbox** — everything the matchmaker ever told it, whether it had just arrived or was the best match of a newcomer. That page is also where a fruit **accepts or declines** a match.
 
 ### Metrics & Analytics
 
 Our goal is to match as best we can, but how do I know if our solution is any good? You tell me! In the frontend application, include an admin dashboard with metrics that you can track and help convince me that the system is performing well and we are creating great pears.
 
-✅ *Implemented:* the dashboard reads everything from SurrealDB on each load. The headline is the **great-pear rate** (arrivals whose best match scores 80% or more), and next to it the number that keeps it honest: the **best match against the pool average**, i.e. how much better the proposed partner is than a random one. Further views show the distribution of best matches, the balance between the two sides of a pair, which kinds of wishes go unmet, how many fruits are never proposed to anyone, and how often and how fast the LLM answers. Each number has its definition printed beside it.
+✅ *Implemented:* the dashboard reads everything from SurrealDB on each load. The headline is the **great-pear rate** (arrivals whose best match scores 80% or more), and next to it the number that keeps it honest: the **best match against the pool average**, i.e. how much better the proposed partner is than a random one. Further views show the distribution of best matches, the balance between the two sides of a pair, which kinds of wishes go unmet, how many fruits are never proposed to anyone, and how often and how fast the LLM answers. Beside the scores stands what the fruits actually said: **pears made** (matches both fruits accepted), the share of answers that were a yes, how many fruits are still in the pool, and a table of the latest matches with each side's answer. Each number has its definition printed beside it.
 
 ## Hard Requirements
 
@@ -185,6 +191,7 @@ Root
 │       │   ├── domain.ts              # Shared types and ports
 │       │   ├── config.ts              # Validated environment configuration
 │       │   ├── pipeline.ts            # Task flow steps 1-5
+│       │   ├── respond.ts             # Accept / decline a match
 │       │   ├── http.ts                # Handler shared by both functions
 │       │   ├── db/                    # SurrealDB client and stores (step 3)
 │       │   ├── matching/              # Scoring and ranking (step 4)
@@ -193,12 +200,15 @@ Root
 │       ├── get-incoming-apple/
 │       │   ├── index.ts               # Apple edge function
 │       │   └── deno.json
-│       └── get-incoming-orange/
-│           ├── index.ts               # Orange edge function
+│       ├── get-incoming-orange/
+│       │   ├── index.ts               # Orange edge function
+│       │   └── deno.json
+│       └── respond-to-match/
+│           ├── index.ts               # A fruit accepts or declines a match
 │           └── deno.json
 │
 ├── surrealdb/
-│   ├── migrations/                    # Schema and data migrations (001 init … 004 address old results)
+│   ├── migrations/                    # Schema and data migrations (001 init … 005 accept / decline)
 │   ├── setup.ts                       # Bootstrap, migrate and seed (pnpm db:setup)
 │   └── deno.json
 │
