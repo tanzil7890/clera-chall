@@ -5,8 +5,15 @@ import { newRecordKey, type Surreal } from "./client.ts";
 export function createConversationStore(db: Surreal): ConversationStore {
   return {
     async save(
-      { fruitId, messages, llm, topScore, poolMeanScore, ...summary }:
-        NewConversation,
+      {
+        fruitId,
+        messages,
+        llm,
+        partner,
+        topScore,
+        poolMeanScore,
+        ...summary
+      }: NewConversation,
     ): Promise<string> {
       const key = newRecordKey("conv");
       // The schema uses option<...> for "not available", which is NONE in
@@ -27,6 +34,7 @@ export function createConversationStore(db: Surreal): ConversationStore {
              role: $message.role,
              kind: $message.kind,
              content: $message.content,
+             recipient: $message.recipient,
            };
          };
          COMMIT TRANSACTION;`,
@@ -37,8 +45,20 @@ export function createConversationStore(db: Surreal): ConversationStore {
             ...withoutNulls({ topScore, poolMeanScore }),
             llm: withoutNulls(llm),
             fruit: new StringRecordId(fruitId),
+            ...(partner
+              ? {
+                partner: new StringRecordId(partner.fruitId),
+                partnerLlm: withoutNulls(partner.llm),
+              }
+              : {}),
           },
-          messages,
+          // A message without a recipient sends none: the field stays absent.
+          messages: messages.map(({ recipientId, ...message }) => ({
+            ...message,
+            ...(recipientId
+              ? { recipient: new StringRecordId(recipientId) }
+              : {}),
+          })),
         },
       );
       return `conversation:${key}`;

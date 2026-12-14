@@ -77,6 +77,17 @@ export interface NarrationInput {
   candidatesConsidered: number;
 }
 
+/** What the matchmaker needs to tell the best partner about the newcomer. */
+export interface PartnerNarrationInput {
+  /** The fruit that just arrived. */
+  newcomer: StoredFruit;
+  /**
+   * The pairing as rankCandidates returns it, i.e. seen from the newcomer:
+   * `match.candidate` is the partner being told.
+   */
+  match: RankedMatch;
+}
+
 export interface LlmUsage {
   /** false when the deterministic template was used instead of the model. */
   used: boolean;
@@ -109,6 +120,8 @@ export interface ConversationMessage {
   role: MessageRole;
   kind: MessageKind;
   content: string;
+  /** For a matchmaker message: the fruit it is addressed to. */
+  recipientId?: string;
 }
 
 export interface NewConversation {
@@ -120,7 +133,10 @@ export interface NewConversation {
   poolMeanScore: number | null;
   algorithmVersion: string;
   durationMs: number;
+  /** How the message to the arriving fruit was produced. */
   llm: LlmUsage;
+  /** The best partner and how its message was produced; null when nobody was told. */
+  partner: { fruitId: string; llm: LlmUsage } | null;
   messages: ConversationMessage[];
 }
 
@@ -146,7 +162,10 @@ export interface ConversationStore {
   save(input: NewConversation): Promise<string>;
 }
 
+/** Neither method throws: implementations fall back to a deterministic message. */
 export interface MatchNarrator {
-  /** Never throws: implementations fall back to a deterministic message. */
+  /** Tells the arriving fruit about its ranked matches. */
   narrate(input: NarrationInput): Promise<Narration>;
+  /** Tells the best partner, who was already in the pool, that it was matched. */
+  notifyPartner(input: PartnerNarrationInput): Promise<Narration>;
 }

@@ -8,7 +8,7 @@ import type {
   NewConversation,
   StoredFruit,
 } from "./domain.ts";
-import { templateMessage } from "./llm/prompt.ts";
+import { partnerTemplateMessage, templateMessage } from "./llm/prompt.ts";
 import { type PipelineDeps, processIncomingFruit } from "./pipeline.ts";
 
 const apple: Fruit = {
@@ -76,20 +76,22 @@ function harness(pool: StoredFruit[]) {
       return Promise.resolve("conversation:test");
     },
   };
+  const llm = {
+    used: false,
+    model: null,
+    latencyMs: null,
+    inputTokens: null,
+    outputTokens: null,
+    fallbackReason: "test",
+  };
   const narrator: MatchNarrator = {
     narrate: (input) => {
       calls.push("narrator.narrate");
-      return Promise.resolve({
-        message: templateMessage(input),
-        llm: {
-          used: false,
-          model: null,
-          latencyMs: null,
-          inputTokens: null,
-          outputTokens: null,
-          fallbackReason: "test",
-        },
-      });
+      return Promise.resolve({ message: templateMessage(input), llm });
+    },
+    notifyPartner: (input) => {
+      calls.push("narrator.notifyPartner");
+      return Promise.resolve({ message: partnerTemplateMessage(input), llm });
     },
   };
   const deps: PipelineDeps = {
@@ -115,6 +117,7 @@ Deno.test("runs the five steps in order and returns the full result", async () =
     "fruits.listByType(orange)",
     "matches.saveAll",
     "narrator.narrate",
+    "narrator.notifyPartner",
     "conversations.save",
   ]);
   assertEquals(result.fruit.id, "fruit:new");
@@ -151,20 +154,87 @@ Deno.test("proposes the top N but takes the baseline over the whole pool", async
   );
 });
 
-Deno.test("logs the conversation as five ordered messages ending with the result", async () => {
+Deno.test("logs the conversation in order, ending with a result for each party", async () => {
   const { deps, saved } = harness([orange("fruit:clean", false)]);
   const result = await processIncomingFruit("apple", deps);
   const messages = saved.conversation!.messages;
-  assertEquals(messages.map((message) => message.seq), [1, 2, 3, 4, 5]);
+  assertEquals(messages.map((message) => message.seq), [1, 2, 3, 4, 5, 6]);
   assertEquals(messages.map((message) => message.kind), [
     "attributes",
     "preferences",
     "stored",
     "matching",
     "result",
+    "result",
+  ]);
+  // Only the matchmaker's messages are addressed to someone.
+  assertEquals(messages.map((message) => message.recipientId), [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    "fruit:new",
+    "fruit:clean",
   ]);
   assertEquals(messages[4].content, result.message);
+  assertEquals(messages[5].content, result.partnerMessage!.message);
   assertEquals(saved.conversation!.topScore, 1);
+});
+
+Deno.test("tells the best partner as well, and only the best", async () => {
+  const { deps, saved } = harness([
+    orange("fruit:wormy", true),
+    orange("fruit:clean", false),
+  ]);
+  const result = await processIncomingFruit("apple", deps);
+
+  assertEquals(result.partnerMessage!.fruitId, "fruit:clean");
+  assertEquals(
+    result.partnerMessage!.message,
+    "A new apple, fruit:new, has arrived and you are its best match, with a mutual compatibility of 100%. You had no particular wishes, and you fully meet 1 of 1 of its wishes.",
+  );
+  assertEquals(saved.conversation!.partner, {
+    fruitId: "fruit:clean",
+    llm: result.partnerMessage!.llm,
+  });
+  // The arriving fruit's own message and usage are unchanged by this.
+  assertEquals(result.message.includes("fruit:clean"), true);
+  assertEquals(saved.conversation!.llm, result.llm);
+});
+
+Deno.test("a best score of 0 is not a match: nobody else is told", async () => {
+  // The apple wants no worm; the only orange has one.
+  const { deps, calls, saved } = harness([orange("fruit:wormy", true)]);
+  const result = await processIncomingFruit("apple", deps);
+
+  assertEquals(result.matches.map((match) => match.mutualScore), [0]);
+  assertEquals(calls.includes("narrator.notifyPartner"), false);
+  assertEquals(result.partnerMessage, null);
+  assertEquals(saved.conversation!.partner, null);
+  assertEquals(saved.conversation!.messages.length, 5);
+});
+
+Deno.test("the two messages are written at the same time, not one after the other", async () => {
+  const { deps } = harness([orange("fruit:clean", false)]);
+  const { narrate, notifyPartner } = deps.narrator;
+  let partnerStarted!: () => void;
+  const partnerHasStarted = new Promise<void>((resolve) => {
+    partnerStarted = resolve;
+  });
+  // The first message cannot finish before the second has begun. Written one
+  // after the other, this would never resolve and the test would fail.
+  deps.narrator = {
+    narrate: async (input) => {
+      await partnerHasStarted;
+      return narrate(input);
+    },
+    notifyPartner: (input) => {
+      partnerStarted();
+      return notifyPartner(input);
+    },
+  };
+  const result = await processIncomingFruit("apple", deps);
+  assertEquals(result.partnerMessage!.fruitId, "fruit:clean");
 });
 
 Deno.test("an empty pool is a valid outcome, not an error", async () => {
@@ -175,6 +245,9 @@ Deno.test("an empty pool is a valid outcome, not an error", async () => {
   assertEquals(saved.conversation!.topScore, null);
   assertEquals(saved.conversation!.poolMeanScore, null);
   assertEquals(result.meta.poolMeanScore, null);
+  assertEquals(result.partnerMessage, null);
+  assertEquals(saved.conversation!.partner, null);
+  assertEquals(saved.conversation!.messages.length, 5);
   assertEquals(
     saved.conversation!.messages[3].content,
     "Compared with 0 oranges; proposing 0.",

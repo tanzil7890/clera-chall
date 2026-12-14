@@ -58,6 +58,11 @@ export interface PipelineResult {
   communication: Communication;
   matches: MatchSummary[];
   llm: LlmUsage;
+  /**
+   * The message to the other party: the best partner is told as well. Null
+   * when there is no partner to tell (empty pool, or a best score of 0).
+   */
+  partnerMessage: { fruitId: string; message: string; llm: LlmUsage } | null;
   meta: {
     algorithmVersion: string;
     candidatesConsidered: number;
@@ -125,12 +130,32 @@ export async function processIncomingFruit(
   ) / 10_000;
   await deps.matches.saveAll(fruit, matches, ALGORITHM_VERSION);
 
-  // Step 5: communicate the matching results via LLM.
-  const narration = await deps.narrator.narrate({
-    fruit,
-    matches,
-    candidatesConsidered: candidates.length,
-  });
+  // Step 5: communicate the matching results via LLM — to both parties.
+  // The arriving fruit hears about its ranked matches; the best partner, who
+  // was already in the pool, hears that it has been matched. A best score of
+  // 0 is not a match, so nobody is told about it. The two messages do not
+  // depend on each other and are written at the same time.
+  const best = matches[0];
+  const partnerToTell = best !== undefined && best.mutualScore > 0
+    ? best
+    : null;
+  const [narration, partnerNarration] = await Promise.all([
+    deps.narrator.narrate({
+      fruit,
+      matches,
+      candidatesConsidered: candidates.length,
+    }),
+    partnerToTell
+      ? deps.narrator.notifyPartner({ newcomer: fruit, match: partnerToTell })
+      : Promise.resolve(null),
+  ]);
+  const partnerMessage = partnerToTell && partnerNarration
+    ? {
+      fruitId: partnerToTell.candidate.id,
+      message: partnerNarration.message,
+      llm: partnerNarration.llm,
+    }
+    : null;
 
   // Audit trail: what was said, in order. Feeds the conversation visualization.
   const topScore = matches[0]?.mutualScore ?? null;
@@ -163,8 +188,23 @@ export async function processIncomingFruit(
           Math.round(poolMeanScore * 100)
         }%); proposing ${matches.length}.`,
     },
-    { seq: 5, role: "matchmaker", kind: "result", content: narration.message },
+    {
+      seq: 5,
+      role: "matchmaker",
+      kind: "result",
+      content: narration.message,
+      recipientId: fruit.id,
+    },
   ];
+  if (partnerMessage) {
+    messages.push({
+      seq: 6,
+      role: "matchmaker",
+      kind: "result",
+      content: partnerMessage.message,
+      recipientId: partnerMessage.fruitId,
+    });
+  }
   const durationMs = Math.round(performance.now() - startedAt);
   const conversationId = await deps.conversations.save({
     fruitId: fruit.id,
@@ -175,6 +215,9 @@ export async function processIncomingFruit(
     algorithmVersion: ALGORITHM_VERSION,
     durationMs,
     llm: narration.llm,
+    partner: partnerMessage
+      ? { fruitId: partnerMessage.fruitId, llm: partnerMessage.llm }
+      : null,
     messages,
   });
 
@@ -185,6 +228,7 @@ export async function processIncomingFruit(
     communication,
     matches: matches.map((match) => summarize(fruit, match)),
     llm: narration.llm,
+    partnerMessage,
     meta: {
       algorithmVersion: ALGORITHM_VERSION,
       candidatesConsidered: candidates.length,
