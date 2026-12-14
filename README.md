@@ -70,6 +70,7 @@ Now that we have our data and access to it, we need to implement the core of our
 5. **Communicate matching results via LLM** ✅ *Implemented*
    - Generates the matchmaker's message with the AI SDK (`_shared/llm/narrator.ts`)
    - The message explains the match from both sides and quotes the compatibility scores
+   - **Both parties are told:** the fruit's best partner gets its own message, written at the same time and from its point of view (which of its wishes the newcomer meets, and the other way round)
    - Falls back to a deterministic template when no API key is set or the model is unavailable, so a request never fails because of the LLM
 
 The five steps run in `_shared/pipeline.ts`; both edge functions call it through `_shared/http.ts`. Every run is also logged as a `conversation` with ordered `message` records, ready for the visualization. Design decisions, the data model and the verification record are in [docs/IMPLEMENTATION_GUIDE.md](docs/IMPLEMENTATION_GUIDE.md).
@@ -102,7 +103,7 @@ pnpm functions:test
 pnpm functions:check
 ```
 
-Each call returns the matchmaker's `message` plus the stored `fruit`, the ranked `matches` with their score breakdown, the `conversationId`, and `llm` / `meta` details. Without `ANTHROPIC_API_KEY` the functions still answer, with `"llm": {"used": false}`.
+Each call returns the matchmaker's `message` plus the stored `fruit`, the ranked `matches` with their score breakdown, the `partnerMessage` sent to the best partner, the `conversationId`, and `llm` / `meta` details. Without `ANTHROPIC_API_KEY` the functions still answer, with `"llm": {"used": false}`.
 
 #### Running the Frontend Locally
 
@@ -129,7 +130,7 @@ The frontend will be available at `http://localhost:3000`. The dashboard is at `
 
 To tie it all together, you will create a visualization (you may choose the medium) of this flow. In other words, it should be possible for us to "start a new conversation" and visualize the resulting "conversation".
 
-✅ *Implemented:* on the dashboard, **New apple** and **New orange** start a conversation. It is then replayed step by step as the exchange it was: the fruit introduces itself and says what it wants, the system stores it and compares it with the whole pool, every proposed partner is shown with its score and the outcome of each wish on both sides, and the matchmaker (the LLM) answers. Every conversation has its own URL and can be reopened from the list.
+✅ *Implemented:* on the dashboard, **New apple** and **New orange** start a conversation. It is then replayed step by step as the exchange it was: the fruit introduces itself and says what it wants, the system stores it and compares it with the whole pool, every proposed partner is shown with its score and the outcome of each wish on both sides, and the matchmaker (the LLM) answers, first to the fruit that arrived and then to its best partner. Every conversation has its own URL and can be reopened from the list.
 
 ### Metrics & Analytics
 
@@ -195,7 +196,7 @@ Root
 │           └── deno.json
 │
 ├── surrealdb/
-│   ├── migrations/                    # Database schema (001 init, 002 pool baseline)
+│   ├── migrations/                    # Database schema (001 init, 002 pool baseline, 003 tell both parties)
 │   ├── setup.ts                       # Bootstrap, migrate and seed (pnpm db:setup)
 │   └── deno.json
 │

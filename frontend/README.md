@@ -2,7 +2,7 @@
 
 The dashboard of the Apple & Orange Matchmaking System. It does two things:
 
-1. **Conversations** — start a new conversation ("New apple" / "New orange") and watch it replayed step by step: what the fruit said, what the system did with it, and what the matchmaker (the LLM) answered.
+1. **Conversations** — start a new conversation ("New apple" / "New orange") and watch it replayed step by step: what the fruit said, what the system did with it, and what the matchmaker (the LLM) answered, both to the fruit that arrived and to its best partner.
 2. **Metrics** — numbers and charts, read from SurrealDB on every load, that show whether the matching is any good.
 
 ## Getting Started
