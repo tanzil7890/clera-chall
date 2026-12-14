@@ -4,8 +4,9 @@
  *   pnpm db:setup            # everything
  *   pnpm db:setup --no-seed  # schema only
  *
- * Runs as the SurrealDB root user (admin work). The edge functions never use
- * root: they sign in as the database-level user this script creates.
+ * Runs as the SurrealDB root user (admin work). Nothing else uses root: the
+ * edge functions sign in as the database-level editor this script creates,
+ * and the dashboard as the read-only viewer.
  */
 import { RecordId, Surreal } from "surrealdb";
 import {
@@ -38,6 +39,18 @@ const namespace = safe("SURREAL_NAMESPACE", env("SURREAL_NAMESPACE"));
 const database = safe("SURREAL_DATABASE", env("SURREAL_DATABASE"));
 const appUser = safe("SURREAL_USER", env("SURREAL_USER"));
 const appPass = safe("SURREAL_PASS", env("SURREAL_PASS"));
+const dashboardUser = safe(
+  "SURREAL_DASHBOARD_USER",
+  env("SURREAL_DASHBOARD_USER"),
+);
+const dashboardPass = safe(
+  "SURREAL_DASHBOARD_PASS",
+  env("SURREAL_DASHBOARD_PASS"),
+);
+if (dashboardUser === appUser) {
+  // OVERWRITE below would silently turn the app user into a read-only one.
+  throw new Error("SURREAL_DASHBOARD_USER must differ from SURREAL_USER");
+}
 
 const db = new Surreal();
 await db.connect(url, {
@@ -59,6 +72,11 @@ try {
   console.log(
     `✓ namespace "${namespace}", database "${database}", user "${appUser}"`,
   );
+  // The dashboard only reads, so it gets a user that cannot write.
+  await db.query(
+    `DEFINE USER OVERWRITE \`${dashboardUser}\` ON DATABASE PASSWORD '${dashboardPass}' ROLES VIEWER;`,
+  );
+  console.log(`✓ read-only user "${dashboardUser}"`);
 
   // 2. Migrate: apply each surrealdb/migrations/*.surql once, in name order.
   await db.query(`
@@ -110,7 +128,7 @@ try {
         "SELECT type, count() AS total FROM fruit GROUP BY type ORDER BY type",
       )
       .json();
-    console.log("✓ seed loaded:", JSON.stringify(counts));
+    console.log("✓ seed loaded; pool now:", JSON.stringify(counts));
   }
 } finally {
   await db.close();

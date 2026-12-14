@@ -129,6 +129,28 @@ Deno.test("runs the five steps in order and returns the full result", async () =
   assertEquals(typeof result.message, "string");
 });
 
+Deno.test("proposes the top N but takes the baseline over the whole pool", async () => {
+  const { deps, saved } = harness([
+    orange("fruit:wormy-1", true), // scores 0 for an apple that wants no worm
+    orange("fruit:clean", false), // scores 1
+    orange("fruit:wormy-2", true), // scores 0
+  ]);
+  deps.matchLimit = 1;
+  const result = await processIncomingFruit("apple", deps);
+
+  assertEquals(result.matches.map((match) => match.fruitId), ["fruit:clean"]);
+  assertEquals(saved.edges, 1);
+  assertEquals(result.meta.candidatesConsidered, 3);
+  // (0 + 1 + 0) / 3
+  assertEquals(result.meta.poolMeanScore, 0.3333);
+  assertEquals(saved.conversation!.poolMeanScore, 0.3333);
+  assertEquals(saved.conversation!.topScore, 1);
+  assertEquals(
+    saved.conversation!.messages[3].content,
+    "Compared with 3 oranges (average compatibility 33%); proposing 1.",
+  );
+});
+
 Deno.test("logs the conversation as five ordered messages ending with the result", async () => {
   const { deps, saved } = harness([orange("fruit:clean", false)]);
   const result = await processIncomingFruit("apple", deps);
@@ -151,6 +173,12 @@ Deno.test("an empty pool is a valid outcome, not an error", async () => {
   assertEquals(result.matches, []);
   assertEquals(saved.conversation!.matchCount, 0);
   assertEquals(saved.conversation!.topScore, null);
+  assertEquals(saved.conversation!.poolMeanScore, null);
+  assertEquals(result.meta.poolMeanScore, null);
+  assertEquals(
+    saved.conversation!.messages[3].content,
+    "Compared with 0 oranges; proposing 0.",
+  );
 });
 
 Deno.test("a storage failure propagates so the handler can return 500", async () => {

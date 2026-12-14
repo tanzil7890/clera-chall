@@ -61,6 +61,8 @@ export interface PipelineResult {
   meta: {
     algorithmVersion: string;
     candidatesConsidered: number;
+    /** Mean mutual score over every candidate; null for an empty pool. */
+    poolMeanScore: number | null;
     durationMs: number;
   };
 }
@@ -110,7 +112,17 @@ export async function processIncomingFruit(
 
   // Step 4: match the fruit to potential partners.
   const candidates = await deps.fruits.listByType(oppositeType);
-  const matches = rankCandidates(fruit, candidates, { limit: deps.matchLimit });
+  // Every candidate is scored and the best `matchLimit` are proposed. The
+  // mean over all of them is what a random pairing would achieve: the
+  // baseline that shows whether the ranking adds anything.
+  const ranked = rankCandidates(fruit, candidates, {
+    limit: candidates.length,
+  });
+  const matches = ranked.slice(0, deps.matchLimit);
+  const poolMeanScore = ranked.length === 0 ? null : Math.round(
+    (ranked.reduce((sum, match) => sum + match.mutualScore, 0) /
+      ranked.length) * 10_000,
+  ) / 10_000;
   await deps.matches.saveAll(fruit, matches, ALGORITHM_VERSION);
 
   // Step 5: communicate the matching results via LLM.
@@ -145,8 +157,11 @@ export async function processIncomingFruit(
       seq: 4,
       role: "system",
       kind: "matching",
-      content:
-        `Compared with ${candidates.length} ${oppositeType}s; proposing ${matches.length}.`,
+      content: poolMeanScore === null
+        ? `Compared with ${candidates.length} ${oppositeType}s; proposing ${matches.length}.`
+        : `Compared with ${candidates.length} ${oppositeType}s (average compatibility ${
+          Math.round(poolMeanScore * 100)
+        }%); proposing ${matches.length}.`,
     },
     { seq: 5, role: "matchmaker", kind: "result", content: narration.message },
   ];
@@ -156,6 +171,7 @@ export async function processIncomingFruit(
     candidatesConsidered: candidates.length,
     matchCount: matches.length,
     topScore,
+    poolMeanScore,
     algorithmVersion: ALGORITHM_VERSION,
     durationMs,
     llm: narration.llm,
@@ -172,6 +188,7 @@ export async function processIncomingFruit(
     meta: {
       algorithmVersion: ALGORITHM_VERSION,
       candidatesConsidered: candidates.length,
+      poolMeanScore,
       durationMs,
     },
   };

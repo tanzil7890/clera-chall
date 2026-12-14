@@ -5,7 +5,8 @@ import { newRecordKey, type Surreal } from "./client.ts";
 export function createConversationStore(db: Surreal): ConversationStore {
   return {
     async save(
-      { fruitId, messages, llm, topScore, ...summary }: NewConversation,
+      { fruitId, messages, llm, topScore, poolMeanScore, ...summary }:
+        NewConversation,
     ): Promise<string> {
       const key = newRecordKey("conv");
       // The schema uses option<...> for "not available", which is NONE in
@@ -33,7 +34,7 @@ export function createConversationStore(db: Surreal): ConversationStore {
           id: new RecordId("conversation", key),
           conversation: {
             ...summary,
-            ...withoutNulls({ topScore }),
+            ...withoutNulls({ topScore, poolMeanScore }),
             llm: withoutNulls(llm),
             fruit: new StringRecordId(fruitId),
           },

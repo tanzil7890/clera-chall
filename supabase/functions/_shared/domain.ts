@@ -116,6 +116,8 @@ export interface NewConversation {
   candidatesConsidered: number;
   matchCount: number;
   topScore: number | null;
+  /** Mean mutual score over every candidate considered; null for an empty pool. */
+  poolMeanScore: number | null;
   algorithmVersion: string;
   durationMs: number;
   llm: LlmUsage;
