@@ -40,6 +40,8 @@ Let me lay out the tech stack real quick before I get into more specifics.
 
 In the `data` folder you will find a JSON file called `raw_apples_and_oranges.json`. It contains an array of apples and oranges with relevant attributes and their preferences. The first task is to create a SurrealDB instance that will hold this data. All design decisions regarding data storage are up to you, whatever helps achieve the goal best. This gives us our main pool of apples and oranges to draw from during the system's core cycle.
 
+✅ *Implemented:* `pnpm db:setup` creates the schema (`surrealdb/migrations/001_init.surql`) and loads the 40 fruits into a single `fruit` table, with matches stored as graph edges. It can be re-run safely.
+
 ### Core System
 
 Now that we have our data and access to it, we need to implement the core of our system. Two edge functions are provided: `get-incoming-apple` and `get-incoming-orange`. Both follow the same task flow:
@@ -56,32 +58,51 @@ Now that we have our data and access to it, we need to implement the core of our
    - `communicatePreferences(fruit)` - Returns a human-readable description of what the fruit is looking for in a match
    - Both functions have extensive variability with multiple templates and phrasings
 
-3. **Store the new fruit in SurrealDB** 🔲 *TODO*
-   - Connect to SurrealDB instance
-   - Insert the fruit record with attributes and preferences
+3. **Store the new fruit in SurrealDB** ✅ *Implemented*
+   - Connects to SurrealDB over HTTP as a least-privilege database user (`_shared/db/client.ts`)
+   - Inserts the fruit record with attributes, preferences and the fruit's own words (`_shared/db/fruitStore.ts`)
 
-4. **Match the fruit to potential partners** 🔲 *TODO*
-   - Query existing fruits of the opposite type from SurrealDB
-   - Calculate compatibility scores based on preference matching
-   - Return ranked matches
+4. **Match the fruit to potential partners** ✅ *Implemented*
+   - Queries existing fruits of the opposite type from SurrealDB
+   - Scores each pairing in both directions and combines them into a mutual compatibility score (`_shared/matching/`)
+   - Returns the ranked matches and stores them as `apple -> orange` graph edges (`_shared/db/matchStore.ts`)
 
-5. **Communicate matching results via LLM** 🔲 *TODO*
-   - Generate natural language response about the matches
-   - Include match explanations and compatibility scores if time allows
+5. **Communicate matching results via LLM** ✅ *Implemented*
+   - Generates the matchmaker's message with the AI SDK (`_shared/llm/narrator.ts`)
+   - The message explains the match from both sides and quotes the compatibility scores
+   - Falls back to a deterministic template when no API key is set or the model is unavailable, so a request never fails because of the LLM
+
+The five steps run in `_shared/pipeline.ts`; both edge functions call it through `_shared/http.ts`. Every run is also logged as a `conversation` with ordered `message` records, ready for the visualization. Design decisions, the data model and the verification record are in [docs/IMPLEMENTATION_GUIDE.md](docs/IMPLEMENTATION_GUIDE.md).
 
 #### Running the Backend Locally
 
+Requires Docker, pnpm and Deno 2.
+
 ```bash
-# Start Supabase local environment (from project root)
+# One-time: environment files (from project root)
+cp .env.example .env                                         # then change the two passwords
+cp supabase/functions/.env.example supabase/functions/.env   # same SURREAL_PASS; add ANTHROPIC_API_KEY
+
+# Start SurrealDB, then create the schema and load the 40 seed fruits
+pnpm db:up
+pnpm db:setup
+
+# Start Supabase local environment
 npx supabase start
 
 # Serve edge functions (in a separate terminal)
-npx supabase functions serve --no-verify-jwt
+pnpm functions:serve
 
 # Test the functions
 curl http://127.0.0.1:54321/functions/v1/get-incoming-apple -H "Content-Type: application/json" -d '{}'
 curl http://127.0.0.1:54321/functions/v1/get-incoming-orange -H "Content-Type: application/json" -d '{}'
+
+# Run tests, type-check and lint
+pnpm functions:test
+pnpm functions:check
 ```
+
+Each call returns the matchmaker's `message` plus the stored `fruit`, the ranked `matches` with their score breakdown, the `conversationId`, and `llm` / `meta` details. Without `ANTHROPIC_API_KEY` the functions still answer, with `"llm": {"used": false}`.
 
 #### Running the Frontend Locally
 
@@ -138,9 +159,17 @@ Root
 ├── supabase/
 │   ├── config.toml                    # Supabase local configuration
 │   └── functions/
+│       ├── .env.example               # Environment of the edge functions
 │       ├── _shared/
-│       │   ├── generateFruit.ts       # Fruit generation & communication
+│       │   ├── generateFruit.ts       # Fruit generation & communication (steps 1-2)
 │       │   ├── generateFruit.test.ts  # Deno tests
+│       │   ├── domain.ts              # Shared types and ports
+│       │   ├── config.ts              # Validated environment configuration
+│       │   ├── pipeline.ts            # Task flow steps 1-5
+│       │   ├── http.ts                # Handler shared by both functions
+│       │   ├── db/                    # SurrealDB client and stores (step 3)
+│       │   ├── matching/              # Scoring and ranking (step 4)
+│       │   ├── llm/                   # Prompt and LLM narrator (step 5)
 │       │   └── deno.json              # Shared dependencies
 │       ├── get-incoming-apple/
 │       │   ├── index.ts               # Apple edge function
@@ -149,10 +178,20 @@ Root
 │           ├── index.ts               # Orange edge function
 │           └── deno.json
 │
+├── surrealdb/
+│   ├── migrations/001_init.surql      # Database schema
+│   ├── setup.ts                       # Bootstrap, migrate and seed (pnpm db:setup)
+│   └── deno.json
+│
 ├── data/
 │   ├── README.md                      # Data schema documentation
 │   └── raw_apples_and_oranges.json    # Seed data (40 fruits)
 │
-├── package.json                       # Root dependencies (supabase CLI)
+├── docs/
+│   └── IMPLEMENTATION_GUIDE.md        # Design decisions and verification record
+│
+├── docker-compose.yml                 # Local SurrealDB
+├── .env.example                       # Root environment (SurrealDB credentials)
+├── package.json                       # Root dependencies and scripts
 └── README.md                          # This file
 ```

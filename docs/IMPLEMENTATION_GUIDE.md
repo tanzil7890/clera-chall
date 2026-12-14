@@ -41,22 +41,24 @@ Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds t
 | [4 — Step 4: matching](#phase-4--step-4-matching) | ✅ Done | `a709a2f` | 45 tests pass; `functions:check` exits 0; match edges written and read back correctly on a live database; endpoints unchanged |
 | [5 — Step 5: LLM narration](#phase-5--step-5-llm-narration) | ✅ Done | `cca48c8` | 48 tests pass; `functions:check` exits 0; narrator verified against a local mock of the LLM API; conversation store verified on a live database; endpoints unchanged |
 | [6 — Wire up and switch over](#phase-6--wire-up-and-switch-over) | ✅ Done | `3a2e9e2` | 52 tests pass; `functions:check` exits 0; both endpoints return the full pipeline response with 200 through `pnpm functions:serve`; fruits, edges, conversations and messages are in SurrealDB |
-| [7 — Prove it and document it](#phase-7--prove-it-and-document-it) | ⬜ Next | — | Needs an `ANTHROPIC_API_KEY` in `supabase/functions/.env` for the real model call |
+| [7 — Prove it and document it](#phase-7--prove-it-and-document-it) | ✅ Done | `05e06ee` + the commit that adds this row | Real model answers (`llm.used: true`, `claude-opus-5-5`); every message checked against its data; three failure drills pass; 52 tests, `functions:check`, frontend lint and build pass; README updated |
 
-README status after Phase 6:
+README status after Phase 7 — **all task-flow steps are implemented and live**:
 
 | README item | Status |
 | --- | --- |
 | Data Setup — seed data in SurrealDB | ✅ Done: 40 fruits loaded by `pnpm db:setup` |
 | Step 3 — store the fruit | ✅ Live: every call to either endpoint stores the new fruit |
 | Step 4 — match the fruit | ✅ Live: candidates are read from SurrealDB, ranked, and the top matches written as edges |
-| Step 5 — communicate via LLM | 🟡 Live in the pipeline, **but no API key is configured yet**, so the message comes from the deterministic template (`"llm": {"used": false, "fallbackReason": "missing_api_key"}`). The model call itself has only been exercised against a local mock. Putting a key in `supabase/functions/.env` is Phase 7, step 1 |
+| Step 5 — communicate via LLM | ✅ Live: with the key in `supabase/functions/.env` the message is written by `claude-opus-5-5` through the AI SDK (`"llm": {"used": true}`); without a key or on any model failure the deterministic template is used |
 
 The endpoints now return the full response described in [section 2](#2-what-you-are-building). The `message` key from the scaffold is still there.
 
-`README.md` itself still shows steps 3–5 as TODO and does not mention `pnpm db:up` / `pnpm db:setup`; updating it is Phase 7, step 4.
+`README.md` now shows steps 3–5 as implemented, with the new run commands and file structure.
 
-Data note: verifying Phase 6 through the real endpoints added 5 generated fruits, 22 edges and 5 conversations to the local database, next to the 40 seed fruits. To start again from the seed data only: `docker compose down -v && pnpm db:up && pnpm db:setup` (this deletes everything in the local database).
+Hard requirements from the README: data loaded into and queried from SurrealDB ✅; results communicated through an LLM ✅; **the visualization of the communication is not built yet** — it is the next part (section 8). The conversation data it needs is already being recorded.
+
+Data note: verifying Phases 6 and 7 through the real endpoints added 21 generated fruits (10 apples, 11 oranges), 102 edges and 21 conversations with 105 messages to the local database, next to the 40 seed fruits. 16 of those conversations were written by the model, 5 by the template. To start again from the seed data only: `docker compose down -v && pnpm db:up && pnpm db:setup` (this deletes everything in the local database).
 
 ---
 
@@ -3012,6 +3014,20 @@ git add -A && git commit -m "feat: run store, match and narrate behind both endp
 
 ## Phase 7 — Prove it and document it
 
+> **Status: ✅ Done on 2026-12-13** — commit `05e06ee` (prompt refinement) and the commit that adds this note (README, guide).
+> - **Model on.** With your key in `supabase/functions/.env` the function server reloaded by itself and the first call returned `"llm": {"used": true, "model": "claude-opus-5-5", "latencyMs": 4768, "inputTokens": 3414, "outputTokens": 431}`. The request options this guide chose (`effort: "low"`, `fallbacks: "default"`) were accepted by the real API.
+> - **Measured over 16 real calls:** all answered, none fell back to the template. Model latency 2.8–5.2 s (mean 4.4 s); about 3,500 input and 410 output tokens per call, which is about $0.02 per call at list price ($0.35 in total for this verification).
+> - **Messages checked against their data.** Eight messages were read in full next to the matches they describe, and checked by script: the first percentage is the rank-1 mutual score, every percentage in the text is one of the numbers given, under 150 words, no markdown, addressed to the fruit as "you". No invented attribute was found; caveats (an unmet wish, an unknown attribute) were mentioned where they existed.
+> - **One change made because of that reading.** In 2 of the first 5 messages the best match was described but not identified ("your top match is an apple at 91%"), so the fruit could not tell which one. The instructions in `llm/prompt.ts` now ask for the partner's id and say why. In the 3 calls after the change, all partners in all messages were named (`seed_apple_04`, `apple_65b71d9f`, …) and the numbers stayed exact. The code block in Phase 5 shows the current version.
+> - **Failure drills on the real server:**
+>   - Concurrent arrivals, 3 apples and 3 oranges at once with the real model: six times `200` in 3.1–5.0 s; 6 fruits, 30 edges, 6 conversations and 30 messages added; no edge in the wrong direction.
+>   - Database stopped (`pnpm db:down`): `503` after 0.03 s with `Cannot connect to SurrealDB …`; the CORS preflight still answered `200`. After `pnpm db:up` every count was identical to before, and the next call returned `200` with a model-written message.
+>   - Wrong database password in `supabase/functions/.env`: `503`, `… There was a problem with authentication`. The file was restored byte for byte (checked by hash) and the next call returned `200`.
+>   - No LLM key: this was the state throughout Phase 6 — five calls, all `200` with the template and `fallbackReason: "missing_api_key"`.
+> - **Regression:** `ok | 52 passed | 0 failed`; `pnpm functions:check` exits 0; frontend `pnpm lint` and `pnpm build` pass, and the running dev server still serves `/dashboard` (Next.js 16 builds into a different folder than `next dev`); no lockfile in the function folders; `generateFruit.ts`, its tests, `supabase/config.toml`, `frontend/` and `data/` have no diff against the baseline.
+> - **README updated:** steps 3–5 marked implemented, Data Setup noted, new run commands, new file structure, link to this guide.
+> - In the steps below, "restart `pnpm functions:serve`" after editing the env file is not needed; the server reloads by itself (see trap 4).
+
 **Goal:** the real model answers, failures behave, nothing else regressed, and the README says what is true.
 
 ### 1. Switch the model on
@@ -3081,16 +3097,16 @@ In [`README.md`](../README.md):
 
 ### Definition of done
 
-- [ ] `pnpm db:setup` can be run twice in a row and reports 20 apples and 20 oranges from seed
-- [ ] `pnpm functions:test` → 52 passed; `pnpm functions:check` exits 0
-- [ ] Both endpoints return `200` with `message`, `fruit`, `matches`, `conversationId`, `llm`, `meta`
-- [ ] With a key set, `llm.used` is `true`
-- [ ] Each call adds one `fruit`, up to `MATCH_LIMIT` `matched_with` edges, one `conversation`, five `message` rows
-- [ ] Database down → `503`; no key → `200` with template
-- [ ] No `deno.lock` in `get-incoming-apple/` or `get-incoming-orange/`
-- [ ] `git status` shows no `.env` file
-- [ ] `frontend` still lints and builds
-- [ ] README updated
+- [x] `pnpm db:setup` can be run twice in a row and reports 20 apples and 20 oranges from seed
+- [x] `pnpm functions:test` → 52 passed; `pnpm functions:check` exits 0
+- [x] Both endpoints return `200` with `message`, `fruit`, `matches`, `conversationId`, `llm`, `meta`
+- [x] With a key set, `llm.used` is `true`
+- [x] Each call adds one `fruit`, up to `MATCH_LIMIT` `matched_with` edges, one `conversation`, five `message` rows
+- [x] Database down → `503`; no key → `200` with template
+- [x] No `deno.lock` in `get-incoming-apple/` or `get-incoming-orange/`
+- [x] `git status` shows no `.env` file
+- [x] `frontend` still lints and builds
+- [x] README updated
 
 ### Commit
 
@@ -3223,7 +3239,7 @@ Verified by execution, in an isolated copy of this repository:
 
 Not verified:
 
-- **A call to the real model.** No API key was used to produce this guide. Phase 7 step 1 is that test.
+- ~~A call to the real model.~~ Verified in Phase 7: 16 real calls to `claude-opus-5-5` through the AI SDK, all answered, none fell back.
 - ~~`supabase functions serve --env-file …` itself.~~ Verified in Phase 6 in this repository: both `pnpm functions:serve` and the bare command load `supabase/functions/.env`, and an edit to that file takes effect without a restart.
 - Linux without Docker Desktop (see the last troubleshooting row).
 - Everything in section 8.
