@@ -2267,12 +2267,15 @@ export function createLlmNarrator(config: LlmConfig): MatchNarrator {
         });
 
         const message = result.text.trim();
-        if (result.finishReason !== "stop" || message.length === 0) {
+        if (result.finishReason !== "stop") {
           return fallback(
             input,
             `finish_reason_${result.finishReason}`,
             elapsed(),
           );
+        }
+        if (message.length === 0) {
+          return fallback(input, "empty_response", elapsed());
         }
         return {
           message,
@@ -2304,6 +2307,7 @@ export function createLlmNarrator(config: LlmConfig): MatchNarrator {
    | `missing_api_key` | `ANTHROPIC_API_KEY` is not set |
    | `finish_reason_content-filter` | The model declined |
    | `finish_reason_length` | The reply hit `maxOutputTokens` |
+   | `empty_response` | The model finished normally but returned no text |
    | `llm_error` | Network error, timeout, or an API error after 2 retries |
 
    Notes on the AI SDK version in use (7.x): the system prompt parameter is `instructions` (not `system`), and the token limit is `maxOutputTokens` (not `maxTokens`). `claude-opus-5-5` always thinks before answering; you do not configure that, and sampling parameters such as `temperature` are rejected by this model, so none is sent.
