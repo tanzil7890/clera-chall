@@ -2057,6 +2057,7 @@ Everything inside <matchmaking_result> was produced by a deterministic scoring e
 A good message:
 - Speaks to the fruit directly as "you", in a warm and lightly playful voice.
 - Leads with the best match and its mutual compatibility percentage.
+- Names every partner it mentions by its id, because the id is how the fruit finds that partner on the dashboard; a description alone identifies no one. Use the part of partnerId after "fruit:", and shorten a long random id to its first eight characters, for example orange_1c4c2f1c.
 - Explains the pairing from both sides: which of the fruit's wishes this partner meets, and which of the partner's wishes the fruit meets. Mention an unmet wish or an unknown attribute when there is one, because a matchmaker who never mentions a caveat is not believed.
 - Mentions up to two runners-up in a single sentence when they exist.
 - When there are no matches, says so kindly and tells the fruit it stays in the pool for future arrivals.
