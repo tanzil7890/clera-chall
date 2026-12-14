@@ -68,6 +68,34 @@ export interface RankedMatch {
 }
 
 // ---------------------------------------------------------------------------
+// Answering a match
+// ---------------------------------------------------------------------------
+
+/** What one fruit said to a match it was told about. An answer is final. */
+export type MatchDecision = "accepted" | "declined";
+
+/**
+ * open: at least one answer is missing, and nobody has said no.
+ * paired: both accepted — the two are a pear and leave the pool.
+ * declined: one of them said no.
+ * withdrawn: one of them became a pear with someone else first.
+ */
+export type MatchStatus = "open" | "paired" | "declined" | "withdrawn";
+
+/** A pair both fruits were told about, and what they have answered so far. */
+export interface MatchState {
+  appleId: string;
+  orangeId: string;
+  mutualScore: number;
+  /** When both were told; from then on each of them can answer. */
+  toldAt: string;
+  decisions: Record<FruitType, MatchDecision | null>;
+  status: MatchStatus;
+  /** When the pair stopped being open; null while it is. */
+  closedAt: string | null;
+}
+
+// ---------------------------------------------------------------------------
 // LLM narration
 // ---------------------------------------------------------------------------
 
@@ -146,6 +174,7 @@ export interface NewConversation {
 
 export interface FruitStore {
   save(input: NewFruit): Promise<StoredFruit>;
+  /** The pool: every fruit of this type that is not part of a pear. */
   listByType(type: FruitType): Promise<StoredFruit[]>;
 }
 
@@ -160,6 +189,35 @@ export interface MatchStore {
 export interface ConversationStore {
   /** Persists the conversation and its messages atomically; returns the conversation id. */
   save(input: NewConversation): Promise<string>;
+}
+
+/** What became of an attempt to store an answer. */
+export type MatchWrite =
+  | { kind: "applied"; state: MatchState }
+  /** Someone else answered in between: read the pair again and decide again. */
+  | { kind: "changed" }
+  /** One of the two fruits is already part of a pear. */
+  | { kind: "unavailable" };
+
+export interface MatchResponseStore {
+  /**
+   * The pair of these two fruits, if both were told about it, and which of
+   * the two `fruitId` is. Null when there is no such pair.
+   */
+  find(
+    fruitId: string,
+    partnerId: string,
+  ): Promise<{ side: FruitType; state: MatchState } | null>;
+  /**
+   * Stores `next` only if the pair is still exactly as `expected` describes
+   * it. When `next` is a pear, both fruits leave the pool and their other
+   * open proposals are withdrawn, all or nothing.
+   */
+  apply(change: {
+    side: FruitType;
+    expected: MatchState;
+    next: MatchState;
+  }): Promise<MatchWrite>;
 }
 
 /** Neither method throws: implementations fall back to a deterministic message. */

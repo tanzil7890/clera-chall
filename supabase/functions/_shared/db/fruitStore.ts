@@ -38,10 +38,13 @@ export function createFruitStore(db: Surreal): FruitStore {
     },
 
     async listByType(type: FruitType): Promise<StoredFruit[]> {
+      // A fruit that is half of a pear has left the pool: it is not proposed
+      // to anyone any more. OMIT keeps the rows the shape of a StoredFruit.
       const [fruits] = await db
-        .query<[StoredFruit[]]>("SELECT * FROM fruit WHERE type = $type", {
-          type,
-        })
+        .query<[StoredFruit[]]>(
+          "SELECT * OMIT pairedWith, pairedAt FROM fruit WHERE type = $type AND pairedWith = NONE",
+          { type },
+        )
         .json();
       return fruits;
     },

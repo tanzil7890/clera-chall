@@ -19,6 +19,12 @@ const CONSUMERS: Record<string, string[]> = {
     "ai",
     "@ai-sdk/anthropic",
   ],
+  "../respond-to-match/deno.json": [
+    "@supabase/functions-js",
+    "surrealdb",
+    "ai",
+    "@ai-sdk/anthropic",
+  ],
   "../../../surrealdb/deno.json": ["surrealdb"],
 };
 

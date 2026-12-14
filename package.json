@@ -13,7 +13,7 @@
     "db:setup": "deno run --allow-net --allow-read --allow-env --env-file=.env --config surrealdb/deno.json surrealdb/setup.ts",
     "functions:serve": "supabase functions serve --no-verify-jwt --env-file supabase/functions/.env",
     "functions:test": "deno test --no-lock --allow-read --config supabase/functions/_shared/deno.json supabase/functions/_shared/",
-    "functions:check": "deno check --no-lock --config supabase/functions/_shared/deno.json supabase/functions/_shared/ surrealdb/ && deno check --config supabase/functions/get-incoming-apple/deno.json supabase/functions/get-incoming-apple/ && deno check --config supabase/functions/get-incoming-orange/deno.json supabase/functions/get-incoming-orange/ && deno lint --config supabase/functions/_shared/deno.json supabase/functions/_shared/ surrealdb/"
+    "functions:check": "deno check --no-lock --config supabase/functions/_shared/deno.json supabase/functions/_shared/ surrealdb/ && deno check --config supabase/functions/get-incoming-apple/deno.json supabase/functions/get-incoming-apple/ && deno check --config supabase/functions/get-incoming-orange/deno.json supabase/functions/get-incoming-orange/ && deno check --config supabase/functions/respond-to-match/deno.json supabase/functions/respond-to-match/ && deno lint --config supabase/functions/_shared/deno.json supabase/functions/_shared/ surrealdb/"
   },
   "devDependencies": {
     "supabase": "^2.23.4"
