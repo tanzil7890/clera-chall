@@ -1,9 +1,10 @@
 # Matchmaking Dashboard - Frontend
 
-The dashboard of the Apple & Orange Matchmaking System. It does two things:
+The dashboard of the Apple & Orange Matchmaking System. It does three things:
 
 1. **Conversations** — start a new conversation ("New apple" / "New orange") and watch it replayed step by step: what the fruit said, what the system did with it, and what the matchmaker (the LLM) answered, both to the fruit that arrived and to its best partner.
 2. **Metrics** — numbers and charts, read from SurrealDB on every load, that show whether the matching is any good.
+3. **Inboxes** — every fruit has its own page (`/dashboard/fruits/<key>`), opened from its name anywhere on the dashboard: who it is, how often it was proposed, and everything the matchmaker ever wrote to it.
 
 ## Getting Started
 
@@ -59,11 +60,16 @@ frontend/
 │   ├── dashboard/
 │   │   ├── page.tsx                 # The page: sections, error state, skeleton
 │   │   ├── loader.ts                # Reads SurrealDB; failures are returned as data
+│   │   ├── fruits/[key]/            # A fruit's page: page.tsx, not-found.tsx, shell.tsx
 │   │   └── components/
 │   │       ├── new-conversation.tsx     # The two buttons
 │   │       ├── conversation-list.tsx    # Recent conversations (links)
 │   │       ├── conversation-panel.tsx   # Open / arriving / error / empty
 │   │       ├── conversation-view.tsx    # The replayed exchange
+│   │       ├── fruit-inbox.tsx          # A fruit's tiles, profile and messages
+│   │       ├── inbox-list.tsx           # The fruits written to most (dashboard card)
+│   │       ├── fruit-link.tsx           # A fruit's name, linking to its page
+│   │       ├── chips.tsx, data-error.tsx  # Shared by both pages
 │   │       ├── kpi-row.tsx              # Six stat tiles
 │   │       ├── charts.tsx               # Trend, histogram, wish outcomes, best pears
 │   │       └── refresh-button.tsx
@@ -74,9 +80,10 @@ frontend/
     ├── server/                      # Server only: never bundled for the browser
     │   ├── env.ts                   # Settings from .env.local
     │   ├── surreal.ts               # Read-only connection
-    │   ├── queries.ts               # The metrics query and the conversation query
+    │   ├── queries.ts               # The metrics, conversation and fruit-inbox queries
     │   └── functions.ts             # Calls the edge function
     ├── dashboard-model.ts           # Database rows -> view models (pure, tested)
+    ├── inbox-model.ts               # Database rows -> a fruit's inbox, paging (pure, tested)
     ├── format.ts                    # Names, percentages, wishes in words (pure, tested)
     ├── types.ts                     # View models; fruit types imported from the functions
     ├── time.ts                      # Time text identical on server and client
@@ -88,6 +95,7 @@ frontend/
 
 - **Reading.** `page.tsx` → `loader.ts` → `lib/server/queries.ts` → SurrealDB. One request returns every metric, the conversation list and, if the URL names one, the open conversation. The page is rendered on each request and never cached.
 - **Starting a conversation.** A button posts to `/api/conversations`; the route calls the edge function from the server; the browser then navigates to `/dashboard?conversation=<id>`, which reads the new conversation and all metrics afresh.
+- **A fruit's page.** `fruits/[key]/page.tsx` → `loader.ts` → `lib/server/queries.ts`. The key from the URL is checked before it reaches a query; the inbox is read by recipient, 20 messages to a page (`?page=2`). An unknown fruit is a 404.
 - **Nothing is duplicated in the browser.** SurrealDB is the only source of truth.
 
 ## Settings

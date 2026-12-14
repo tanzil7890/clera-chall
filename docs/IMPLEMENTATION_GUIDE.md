@@ -26,6 +26,7 @@ This guide takes the scaffold from "steps 1–2 work, steps 3–5 are TODO" to a
    - [Phase 7 — Prove it and document it](#phase-7--prove-it-and-document-it)
    - [Phase 8 — Conversation visualization and dashboard metrics](#phase-8--conversation-visualization-and-dashboard-metrics)
    - [Phase 9 — Telling both parties](#phase-9--telling-both-parties)
+   - [Phase 10 — A fruit's inbox](#phase-10--a-fruits-inbox)
 7. [Troubleshooting](#7-troubleshooting)
 8. [Roadmap: the parts that come next](#8-roadmap-the-parts-that-come-next)
 9. [Reference](#9-reference)
@@ -46,6 +47,7 @@ Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds t
 | [7 — Prove it and document it](#phase-7--prove-it-and-document-it) | ✅ Done | `05e06ee` + the commit that adds this row | Real model answers (`llm.used: true`, `claude-opus-5-5`); every message checked against its data; three failure drills pass; 52 tests, `functions:check`, frontend lint and build pass; README updated |
 | [8 — Visualization and dashboard metrics](#phase-8--conversation-visualization-and-dashboard-metrics) | ✅ Done | `e6a038d`, `c07b6db`, `22fc2b0` | "New apple" / "New orange" start a conversation that is replayed step by step; six metric tiles and four charts read from SurrealDB; 54 backend and 17 frontend tests; lint, type-check and production build pass; 31 browser checks and 16 failure checks pass |
 | [9 — Telling both parties](#phase-9--telling-both-parties) | ✅ Done | `62b34b7`, `e2336dc` | The best partner of every arrival gets its own matchmaker message, written at the same time as the arrival's; both are stored with their recipient and shown on the dashboard; 60 backend and 23 frontend tests; `functions:check`, lint, type-check and production build pass; 18 pipeline checks against a mock model, 6 real two-party conversations read against their data, 59 browser checks and the 16 failure checks pass |
+| [10 — A fruit's inbox](#phase-10--a-fruits-inbox) | ✅ Done | `eceb849`, `4d7d1bf` | Every fruit has a page with its profile and everything the matchmaker wrote to it, 20 messages to a page, read by recipient; fruit names on the dashboard link to it; migration 004 addresses the 27 older results; 60 backend and 37 frontend tests; `functions:check`, lint, type-check and production build pass; 49 browser checks on the real data, 26 on a 49-message inbox, and 79 earlier checks run again |
 
 README status after Phase 9 — **every task-flow step, both halves of the goal and all three hard requirements are implemented**:
 
@@ -61,11 +63,11 @@ The endpoints now return the full response described in [section 2](#2-what-you-
 
 `README.md` now shows steps 3–5 as implemented, with the new run commands and file structure.
 
-Hard requirements from the README: data loaded into and queried from SurrealDB ✅; the communication between the system and the fruits visualized ✅ (Phase 8); results communicated through an LLM ✅. The admin dashboard with metrics is also in place (Phase 8).
+Hard requirements from the README: data loaded into and queried from SurrealDB ✅; the communication between the system and the fruits visualized ✅ (Phase 8); results communicated through an LLM ✅. The admin dashboard with metrics is also in place (Phase 8). Since Phase 10 every fruit has its own page with everything it was told.
 
-Current test counts: 60 backend tests (`pnpm functions:test`), 23 frontend tests (`cd frontend && pnpm test`).
+Current test counts: 60 backend tests (`pnpm functions:test`), 37 frontend tests (`cd frontend && pnpm test`).
 
-Data note: verification through the real endpoints and the dashboard has added 33 generated fruits (16 apples, 17 oranges), 162 edges and 33 conversations with 171 messages to the local database, next to the 40 seed fruits. 28 conversations were written by the model, 5 by the template. Only the 12 newest conversations carry the pool baseline introduced in Phase 8, and only the 6 newest told both parties (Phase 9); in those, both messages were written by the model.
+Data note: verification through the real endpoints and the dashboard has added 35 generated fruits (17 apples, 18 oranges), 172 edges and 35 conversations with 183 messages to the local database, next to the 40 seed fruits. 30 conversations were written by the model, 5 by the template. Only the 14 newest conversations carry the pool baseline introduced in Phase 8, and only the 8 newest told both parties (Phase 9). Since migration 004 (Phase 10) every result names its reader: 43 messages are addressed, to 39 different fruits, 4 of which have two messages.
 
 ---
 
@@ -122,7 +124,7 @@ The pipeline depends on four small interfaces (ports). SurrealDB and the LLM sit
 | `fruit` | normal, schemafull | Every apple and orange: `type`, `source` (`seed` or `generated`), `attributes`, `preferences`, `communication` (the fruit's own words), `createdAt` |
 | `matched_with` | **graph edge** `fruit → fruit`, always apple → orange | One scored pairing: `rank`, `mutualScore`, `appleToOrangeScore`, `orangeToAppleScore`, `initiatedBy`, `algorithmVersion`, `breakdown` |
 | `conversation` | normal, schemafull | One pipeline run: which fruit, how many candidates, how many matches, top score, duration, LLM usage; since Phase 9 also the `partner` that was told and the usage of its message (`partnerLlm`) |
-| `message` | normal, schemafull | The ordered entries of a conversation (`seq`, `role`, `kind`, `content`) — the raw material for the visualization. A matchmaker message also names its `recipient` (Phase 9) |
+| `message` | normal, schemafull | The ordered entries of a conversation (`seq`, `role`, `kind`, `content`) — the raw material for the visualization. A matchmaker message also names its `recipient` (Phase 9; results from before that were given theirs by migration 004 in Phase 10), which is what a fruit's inbox is read by |
 | `schema_migration` | normal | Which migration files have been applied |
 
 ### One request, end to end
@@ -306,7 +308,7 @@ Each of these was hit while verifying this guide. The phases are written to avoi
         └── llm/narrator.ts               NEW   step 5
 ```
 
-Not touched in Phases 0–7: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit.ts` and its 24 tests. Phase 8 builds the frontend and fixes one fault in `generateFruit.ts`; its file list is in that phase. Phase 9 adds `surrealdb/migrations/003_tell_both_parties.surql` and edits seven files in `_shared/` and six in `frontend/`; they are listed in that phase.
+Not touched in Phases 0–7: `frontend/`, `data/`, `supabase/config.toml`, `generateFruit.ts` and its 24 tests. Phase 8 builds the frontend and fixes one fault in `generateFruit.ts`; its file list is in that phase. Phase 9 adds `surrealdb/migrations/003_tell_both_parties.surql` and edits seven files in `_shared/` and six in `frontend/`; they are listed in that phase. Phase 10 adds `surrealdb/migrations/004_address_old_results.surql` and the fruit page in `frontend/`; no edge-function code changes.
 
 ---
 
@@ -3826,9 +3828,141 @@ Cost: a conversation with a match is now two model calls, about $0.035 instead o
 ### Phase 9 limits
 
 - **The partner is told once per newcomer.** A seed fruit that is the best match of many arrivals collects one message from each. Nothing groups or limits them yet.
-- **"Told" means written and stored.** There is no delivery channel: the message is in SurrealDB and on the dashboard, in the conversation of the fruit that arrived. A view of one fruit's inbox is the natural next part (section 8).
+- **"Told" means written and stored.** There is no delivery channel: the message is in SurrealDB and on the dashboard, in the conversation of the fruit that arrived. A view of one fruit's inbox was added in [Phase 10](#phase-10--a-fruits-inbox).
 - **The partner cannot answer.** Accepting or declining is still on the roadmap.
 - **Conversations from before this phase stay one-sided.** Their partners were never told, and nothing back-fills them.
+
+---
+
+## Phase 10 — A fruit's inbox
+
+> **Status: ✅ Done on 2026-12-13** — commits `eceb849` (migration 004) and `4d7d1bf` (dashboard) on `feat/steps-3-5`.
+> - Every fruit has its own page, `/dashboard/fruits/<key>`: who it is, how often it was proposed, and everything the matchmaker wrote to it. Until now a partner's message could only be found inside the conversation of the fruit that arrived.
+> - 60 backend tests and 37 frontend tests pass; `pnpm functions:check`, frontend `pnpm lint`, `pnpm typecheck` and `pnpm build` pass.
+> - Verified on the real data (49 browser checks), on a 49-message inbox produced by the real pipeline in a throwaway namespace (26 checks), and by running the earlier checks again (19 + 40 + 20). Details under [Phase 10 verification record](#phase-10-verification-record).
+
+Like Phases 8 and 9, this is a record of what was built and why. The commits above are the diff.
+
+### What the page shows
+
+| Part | Content |
+| --- | --- |
+| Header | The name the matchmaker uses (`apple_86b16c4c`), the full record id, and whether the fruit came from the seed file or when it arrived |
+| Messages from the matchmaker | How many messages it has in all, split into the two reasons a fruit is written to |
+| Best match of a newcomer | "3 of 5": it was proposed to 5 later arrivals and ranked first for 3 of them, and how many of those it was told about |
+| Proposed pairs | Every pair it is part of, with its best mutual score |
+| About this fruit | Its own words, with the recorded attributes and wishes |
+| Inbox | Every message, newest first, 20 to a page. Each says why it was sent, who wrote it (the model and how fast, or the template and why), and links to its conversation |
+
+A fruit is written to for one of two reasons, and each inbox entry is labelled with its reason:
+
+- **Its own arrival.** "This apple arrived and was shown 5 oranges; the best scored 100%. Its best match, seed_orange_12, was told too."
+- **Best match of a newcomer.** "orange_dac50b23 arrived, and this apple was its best match at 100%."
+
+The page is reached from every place a fruit is named: the new **Inboxes** card on the dashboard (the eight fruits the matchmaker wrote to most), "Open its inbox" in a conversation's header, each proposed partner in a conversation, the reader of each matchmaker message, and both fruits of every pair in "Best pears so far". From an inbox entry, "Open the conversation" leads back.
+
+### Decisions
+
+| Decision | Why |
+| --- | --- |
+| **A page with its own address**, not another state of the conversation panel | It can be linked, shared and reloaded, and "no such fruit" can be a real 404. |
+| **The address carries the record key, and only the two real key shapes are accepted** (`seed_orange_07`, or `apple_` plus 32 hex digits) | The key comes from a URL. It is checked by `isFruitKey` before any query and then bound as a parameter, never spliced into the query text. The short name shown on screen is not a key. |
+| **No streaming boundary on this page** | The data is read before anything is sent, so an unknown fruit answers with HTTP 404 (verified). A database outage is explained on the page and is never reported as "no such fruit". |
+| **The inbox is one lookup by `recipient`** | `EXPLAIN` shows an `IndexScan` on `message_recipient_idx`. Each row brings its conversation's facts along through record links (`conversation.fruit`, `conversation.partner`, `conversation.topScore`, `conversation.llm`, `conversation.partnerLlm`), so a page of the inbox is one statement, not one per message. |
+| **Older results were given their recipient by a migration** (`004`), not by a special case in the query | Before Phase 9 a result had no recipient, although it was written for exactly one fruit: the one that arrived. With 27 rows filled in, every inbox is read the same way. The dashboard keeps its fallback for unaddressed results, so a database without the migration still shows its conversations. |
+| **20 messages per page; the count is a separate aggregate; a page number is fitted to what exists** | The query is never unbounded, which is the case the roadmap warned about: a popular fruit collects one message per newcomer. `?page=99` shows the last page, junk shows the first. |
+| **Offsets (`LIMIT … START`), not cursors** | Simple and exact for a dashboard. The cost: a message that arrives while someone is reading shifts the later pages by one. A `createdAt` cursor is the alternative if that matters. |
+| **The reason and the author of a message are derived, not stored again** | `conversation.fruit = recipient` means "its own arrival", and then `conversation.llm` is the usage of that message; otherwise it is a partner message and `conversation.partnerLlm` applies. |
+| **"Best match of a newcomer: 3 of 5 … told about 1"** | It shows the rule from Phase 9 with its history: only the best partner is told, only since both parties are told, and only when the score is above 0. |
+| **"Inboxes" on the dashboard: the eight busiest, counted in the database** | A way in that does not depend on opening a conversation first, and a view of who is written to most. It is statement 12 of the one metrics query, so the dashboard still makes one request. |
+| **Fruit links are not prefetched** | A fruit page reads SurrealDB; with a dozen names on screen, prefetching would run a dozen queries nobody asked for. |
+| **Shared pieces were moved, not copied** (`Chips`, `DataError`, `StatTile`, `describeAuthor`) | The conversation view and the fruit page say the same things the same way. |
+| **Read-only** | The page signs in as the same `VIEWER` user. There is no read/unread state, because storing it would need a write path. |
+
+### Schema
+
+`surrealdb/migrations/004_address_old_results.surql`:
+
+```surql
+-- 004_address_old_results — every matchmaker result names its reader
+--
+-- Since 003 a result is stored with the fruit it was written for. Results
+-- from before that have no recipient, although each of them was written for
+-- exactly one fruit: the one that arrived, the only party told at the time.
+-- This fills that in, so "everything the matchmaker ever said to this fruit"
+-- is one indexed lookup by recipient for old conversations too — which is
+-- what the fruit's inbox on the dashboard reads.
+--
+-- Safe to run again: it only touches results that still have no recipient.
+UPDATE message SET recipient = conversation.fruit
+  WHERE kind = 'result' AND recipient = NONE
+  RETURN NONE;
+```
+
+Apply it with `pnpm db:setup` (safe to re-run). Without it, the inboxes of fruits that arrived before Phase 9 are empty.
+
+### Files
+
+```
+surrealdb/migrations/004_address_old_results.surql      NEW   older results get their recipient
+frontend/
+├── app/
+│   ├── globals.css                               EDIT  bubbles wrap a long record id
+│   └── dashboard/
+│       ├── page.tsx                              EDIT  "Inboxes" card; DataError moved out
+│       ├── loader.ts                             EDIT  + getFruitInbox
+│       ├── fruits/[key]/
+│       │   ├── page.tsx                          NEW   the fruit's page (404 for an unknown key)
+│       │   ├── not-found.tsx                     NEW   "That fruit does not exist"
+│       │   └── shell.tsx                         NEW   the bar back to the dashboard
+│       └── components/
+│           ├── fruit-inbox.tsx                   NEW   tiles, profile, messages, page links
+│           ├── inbox-list.tsx                    NEW   the dashboard card
+│           ├── fruit-link.tsx                    NEW   a fruit's name as a link to its page
+│           ├── chips.tsx                         NEW   moved out of conversation-view.tsx
+│           ├── data-error.tsx                    NEW   moved out of page.tsx
+│           ├── conversation-view.tsx             EDIT  names are links; "Open its inbox"
+│           ├── charts.tsx                        EDIT  best pears link to both fruits
+│           └── kpi-row.tsx                       EDIT  StatTile exported
+└── lib/
+    ├── inbox-model.ts (+ .test.ts)               NEW   rows → inbox; paging (pure, 10 tests)
+    ├── format.ts (+ .test.ts)                    EDIT  fruitKey, isFruitKey, fruitHref, describeAuthor, countOf (+4 tests)
+    ├── dashboard-model.ts                        EDIT  shared helpers exported
+    ├── types.ts                                  EDIT  InboxEntry, FruitInbox, InboxSummary
+    └── server/queries.ts                         EDIT  statement 12 (inboxes); the two fruit queries
+```
+
+No edge-function code changed: the inbox only reads what Phase 9 already stores.
+
+### Phase 10 verification record
+
+- **Unit tests.** Frontend 37 (23 before). New: the page parameter and the page window (page 9 of 3 becomes 3; zero, negative, fractional, oversized and injection-shaped values become 1); both kinds of entry with the right counterpart and the right usage; an arrival from before both parties were told; a fruit with no messages and no pairs gives zeros, never `NaN`; the two key shapes are accepted and eleven other strings are refused. Backend 60, unchanged.
+- **Migration 004 in a throwaway namespace, 9 checks, all pass.** An old-style conversation (five messages, result without recipient) and a new-style one (six, both results addressed): the old result becomes addressed to the fruit that arrived; messages 1 to 4 stay unaddressed; results that already had a recipient are untouched; content and `createdAt` of all 11 messages are identical before and after; a second run changes nothing.
+- **Migration 004 on the local database.** Messages 171 before and after. Addressed 12 → 39, results without a recipient 27 → 0, and no result is addressed to anyone but the arriving fruit or its partner. Fruits, edges and conversations unchanged (73, 162, 33). A second `pnpm db:setup` reports it as already applied. (The "before" numbers are from the query probe a few minutes earlier; the before-snapshot of the migration command itself did not print because of a shell quoting slip.)
+- **Queries, as the read-only user.** Every statement was run against the real database first: the fruit with its counts, a page of entries, the busiest inboxes, and a fruit that does not exist. `EXPLAIN` confirmed the index.
+- **Addresses.** Real fruits answer 200. Five that are not a fruit answer 404: a well-formed key with no fruit, a seed number out of range, the short display name, an injection-shaped key, and a full record id.
+- **Real data in a browser, 49 checks, all pass.** The Inboxes card (eight rows, busiest first, each a link to a fruit page); a fruit with one message of each kind (title, header, three tiles, profile, two entries with reason, occasion and author); from an inbox entry to its conversation and back, where the inbox text is word for word the conversation's message to that fruit, for both parties; every kind of link (header, proposed partners, readers of both messages, 16 links in the best pears); a seed fruit that was told once; a fruit nobody wrote to (explained, tile says 0); three addresses that are not a fruit; out-of-range and junk page numbers; no horizontal overflow at 820 and 390 px; no console errors anywhere.
+- **A long inbox, 26 checks, all pass.** In a throwaway namespace (removed afterwards) one orange was created and 51 apples arrived through the real pipeline handler, without a key, so the template wrote and no model call was made. One apple arrived before the orange existed, one scored 0 against it, 49 were told. Served by the production build on port 3001. The orange's inbox: tile says 49; three pages of 20, 20 and 9; newest first across pages; "Messages 21–40 of 49 · page 2 of 3"; first page has only "Older", last only "Newer", and "Newer" from page 2 is the plain address; the three pages together are 49 different conversations; `?page=99` gives the last page, `?page=0` and a doubled parameter the first. The zero-score apple's inbox holds its own message and names no partner. The apple that found an empty pool reads "This apple arrived. There was no orange to propose."
+- **Earlier checks, run again.** Phase 9 stored conversations 19 of 19. Live flow 40 of 40: "New apple" and "New orange" through the real pipeline, both messages written by the model; afterwards the apple that became the new orange's best match showed a second message in its inbox. Failure checks 20 of 20: the 16 from Phase 8, plus four for the fruit page (a missing setting and a stopped database are explained there too, an outage is not shown as "no such fruit", and the page is back after `pnpm db:up`).
+- **Looked at.** The fruit page in light and dark, the long inbox, and the dashboard with the new card.
+
+Problems found and fixed during this phase:
+
+| Found by | Problem | Fix |
+| --- | --- | --- |
+| Long-inbox check at 390 px | The page was 487 px wide. A template message names fruits by their full record id, one unbreakable word of 38 characters, wider than a bubble on a phone. The real data had not shown it because those messages happened to name seed fruits, whose ids are short. The conversation view had the same latent fault since Phase 8 | `.bubble { overflow-wrap: anywhere }`, which covers both views |
+| Screenshot of the dashboard | With the Inboxes card the left column became taller, and the empty conversation panel stretched into a tall blank card | The panel no longer stretches to the column's height |
+| Query probe | 27 results had no recipient, so every fruit that arrived before Phase 9 would have had an empty inbox | Migration 004 |
+
+Cost of this phase's verification: 4 model calls (the two conversations of the live flow), about $0.07. Everything else read stored data or used the template.
+
+### Phase 10 limits
+
+- **An inbox is a view, not a delivery.** Nothing is sent anywhere, there is no read/unread state, and a fruit cannot answer. Accepting or declining a match is the next part on the roadmap, and this page is where it would happen.
+- **No directory of all fruits.** A fruit's page is reached from its name, or from the eight busiest inboxes. A fruit that is named nowhere on screen can only be opened by its address.
+- **Pages are offsets.** A message that arrives while someone is reading moves the later pages by one.
+- **Tested up to 49 messages in one inbox**, not thousands.
+- **When SurrealDB is down the page answers 200 with an explanation**, as the dashboard does, not 503.
 
 ---
 
@@ -3854,6 +3988,8 @@ Cost: a conversation with a match is now two model calls, about $0.035 instead o
 | Dashboard shows "The conversation could not start. Cannot reach the edge function" | `pnpm functions:serve` is not running, or `SUPABASE_FUNCTIONS_URL` is wrong | Start it; the default URL is `http://127.0.0.1:54321/functions/v1` |
 | `pnpm db:setup` says `Missing environment variable SURREAL_DASHBOARD_USER` | The root `.env` predates Phase 8 | Add the two `SURREAL_DASHBOARD_*` lines from `.env.example` |
 | A function answers `500` with `Found field 'partner', but no such field exists for table 'conversation'` | The code is at Phase 9 but migration `003` has not been applied to this database | `pnpm db:setup`. The fruit and its match edges of the failed request are already stored (steps 3 and 4 had run); only its conversation is missing, because that write is all-or-nothing |
+| A fruit that arrived before Phase 9 has an empty inbox, although its conversation shows the matchmaker's answer | Migration `004` has not been applied: its result has no recipient yet | `pnpm db:setup` |
+| `/dashboard/fruits/apple_86b16c4c` says "That fruit does not exist" | The address needs the fruit's full key (`apple_` plus 32 hex digits, or `seed_orange_07`); the short name shown on screen is not a key | Open the page from the fruit's name on the dashboard, or use the key from its record id |
 | Editor shows unresolved `surrealdb` import in `surrealdb/setup.ts` | Deno not enabled for that folder | Phase 2 step 4, then "Deno: Restart Language Server" |
 | On Linux: functions cannot resolve `host.docker.internal` | Docker Engine without Docker Desktop does not define it | Attach SurrealDB to the Supabase network instead: add `networks: [supabase]` to the service and a top-level `networks: { supabase: { external: true, name: supabase_network_coding-challenge-jan26 } }`, start Supabase first, and use `SURREAL_URL=http://matchmaking_surrealdb:8000`. Not verified; this guide was verified on Docker Desktop for macOS. |
 
@@ -3861,13 +3997,13 @@ Cost: a conversation with a match is now two model calls, about $0.035 instead o
 
 ## 8. Roadmap: the parts that come next
 
-The structure above was chosen so that each of these is an addition, not a rewrite. Five parts that used to be listed here are done: the dashboard metrics, the conversation visualization, the quality metrics and shared types (Phase 8), and telling both parties (Phase 9). Nothing that remains in this section has been built or verified; it says where each part plugs in.
+The structure above was chosen so that each of these is an addition, not a rewrite. Six parts that used to be listed here are done: the dashboard metrics, the conversation visualization, the quality metrics and shared types (Phase 8), telling both parties (Phase 9), and a fruit's inbox (Phase 10). Nothing that remains in this section has been built or verified; it says where each part plugs in.
 
 | Part | Where it plugs in | Notes |
 | --- | --- | --- |
 | **Telling equal scores apart** | The tie-breaks in `matching/rank.ts` | Found in Phase 4: 22 of the 40 seed fruits have several partners with the same best score. Options: add a closeness term (how near size and weight are to the middle of the wanted range), or present tied partners as equals instead of ranking them. Either way bump `ALGORITHM_VERSION`. |
-| **A fruit's inbox** | A dashboard view per fruit over `SELECT … FROM message WHERE recipient = $fruit` (indexed since Phase 9) | Today a partner's message is shown only inside the conversation of the fruit that arrived. The inbox is also where repeated messages to a popular fruit would be grouped or limited. |
-| **Accept / decline, exclusive matches** | A `status` field on `matched_with`; filter the candidate query | Decision 14 changes here: an accepted fruit leaves the pool. Both sides now know about the match (Phase 9), so both can be asked. |
+| **A directory of fruits** | A paged, searchable list over the `fruit` table, linking to the fruit pages from Phase 10 | Today a fruit's page is reached from its name on screen or from the eight busiest inboxes; a fruit named nowhere can only be opened by its address. |
+| **Accept / decline, exclusive matches** | A `status` field on `matched_with`; filter the candidate query | Decision 14 changes here: an accepted fruit leaves the pool. Both sides now know about the match (Phase 9), so both can be asked; the fruit's page (Phase 10) is where the answer would be given. It needs a write path, which the read-only dashboard user does not have: a route on the Next.js server that calls an edge function, as `POST /api/conversations` does. |
 | **LLM reads the fruit's words** | A new adapter next to `narrator.ts` that extracts structured preferences from `communication.preferences` | You hold the ground truth (`fruit.preferences`), so extraction accuracy is a metric you can compute exactly. |
 | **Trigger.dev** (listed in the README stack) | `processIncomingFruit` takes its dependencies as arguments and knows nothing about HTTP, so a task can call it | Natural first use: run step 5 as a retried background task and answer the HTTP request immediately. Trigger.dev tasks run on Node or Bun, not Deno, so the `.ts` import suffixes and the `deno.json` import maps need an equivalent in its build configuration. |
 | **Larger pools** | `FruitStore.listByType` | Pre-filter hard deal-breakers in the `WHERE` clause, add `LIMIT`, index the filtered fields. The scoring code does not change. |
@@ -3939,6 +4075,10 @@ SELECT seq, role, recipient, content FROM message
 SELECT conversation, seq, content, createdAt FROM message WHERE recipient = fruit:seed_orange_12 ORDER BY createdAt DESC;
 SELECT count() AS told, count(partnerLlm.used = true) AS byModel FROM conversation WHERE partner != NONE GROUP ALL;
 
+-- The fruits the matchmaker wrote to most (the "Inboxes" card)
+SELECT recipient AS fruitId, recipient.type AS type, count() AS messages, time::max(createdAt) AS latestAt
+  FROM message WHERE recipient != NONE GROUP BY fruitId, type ORDER BY messages DESC, latestAt DESC LIMIT 8;
+
 -- All matches of one apple (graph hop), and of one orange
 SELECT VALUE ->matched_with.{ partner: out, rank, mutualScore } FROM ONLY fruit:seed_apple_01;
 SELECT VALUE <-matched_with.{ partner: in, rank, mutualScore } FROM ONLY fruit:seed_orange_01;
@@ -3967,6 +4107,7 @@ Verified by execution, in an isolated copy of this repository:
 - Failure paths: database hung (503 after 5 s), stopped (503), wrong password (503), missing env (500).
 - The LLM adapter against a local mock of the Anthropic API: request shape, a normal reply, a decline, a 500, a timeout, no key.
 - Telling both parties (Phase 9), in this repository: the two model requests overlap and each carries its own instructions; a failure of one message leaves the other untouched; six real two-party conversations, every message written by the model and read against the stored data; the dashboard shows both messages for new conversations and the single one for older conversations.
+- A fruit's inbox (Phase 10), in this repository: the page on the real data; a 49-message inbox across three pages; unknown and malformed addresses answering 404; the fruit page while the database is stopped; migration 004 in a throwaway namespace and on the local database.
 
 Not verified:
 
@@ -3974,7 +4115,7 @@ Not verified:
 - ~~`supabase functions serve --env-file …` itself.~~ Verified in Phase 6 in this repository: both `pnpm functions:serve` and the bare command load `supabase/functions/.env`, and an edit to that file takes effect without a restart.
 - Linux without Docker Desktop (see the last troubleshooting row).
 - Everything that remains in section 8.
-- A fruit that is the best match of many arrivals in a short time: it gets one message per arrival, and nothing was measured beyond the six conversations above.
+- A fruit that is the best match of many arrivals in a short time: it gets one message per arrival. The inbox was checked with 49 such messages (written by the template), not with thousands, and not under concurrent arrivals.
 - The dashboard in a browser other than Chrome, and with a screen reader.
 - The dashboard against a deployed (non-local) Supabase or SurrealDB.
 

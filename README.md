@@ -130,7 +130,7 @@ The frontend will be available at `http://localhost:3000`. The dashboard is at `
 
 To tie it all together, you will create a visualization (you may choose the medium) of this flow. In other words, it should be possible for us to "start a new conversation" and visualize the resulting "conversation".
 
-✅ *Implemented:* on the dashboard, **New apple** and **New orange** start a conversation. It is then replayed step by step as the exchange it was: the fruit introduces itself and says what it wants, the system stores it and compares it with the whole pool, every proposed partner is shown with its score and the outcome of each wish on both sides, and the matchmaker (the LLM) answers, first to the fruit that arrived and then to its best partner. Every conversation has its own URL and can be reopened from the list.
+✅ *Implemented:* on the dashboard, **New apple** and **New orange** start a conversation. It is then replayed step by step as the exchange it was: the fruit introduces itself and says what it wants, the system stores it and compares it with the whole pool, every proposed partner is shown with its score and the outcome of each wish on both sides, and the matchmaker (the LLM) answers, first to the fruit that arrived and then to its best partner. Every conversation has its own URL and can be reopened from the list. Every fruit has its own page too, reached from its name anywhere on the dashboard: who it is, and its **inbox** — everything the matchmaker ever told it, whether it had just arrived or was the best match of a newcomer.
 
 ### Metrics & Analytics
 
@@ -164,11 +164,13 @@ Root
 │   │   ├── api/conversations/         # POST: start a new conversation
 │   │   ├── dashboard/                 # Dashboard: conversations and metrics
 │   │   │   ├── page.tsx, loader.ts
-│   │   │   └── components/            # Conversation view, charts, stat tiles
+│   │   │   ├── fruits/[key]/          # A fruit's page: profile and inbox
+│   │   │   └── components/            # Conversation view, fruit inbox, charts, stat tiles
 │   │   └── page.tsx                   # Main entry point
 │   └── lib/
 │       ├── server/                    # Read-only SurrealDB access, edge-function call
 │       ├── dashboard-model.ts         # Database rows -> metrics (pure, tested)
+│       ├── inbox-model.ts             # Database rows -> a fruit's inbox (pure, tested)
 │       ├── format.ts, types.ts        # Display formatting, shared types
 │       ├── store.ts                   # Zustand: browser-only state
 │       └── utils.ts                   # Utility functions
@@ -196,7 +198,7 @@ Root
 │           └── deno.json
 │
 ├── surrealdb/
-│   ├── migrations/                    # Database schema (001 init, 002 pool baseline, 003 tell both parties)
+│   ├── migrations/                    # Schema and data migrations (001 init … 004 address old results)
 │   ├── setup.ts                       # Bootstrap, migrate and seed (pnpm db:setup)
 │   └── deno.json
 │
