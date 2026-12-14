@@ -2,6 +2,36 @@ import { RecordId, StringRecordId } from "surrealdb";
 import type { ConversationStore, NewConversation } from "../domain.ts";
 import { newRecordKey, type Surreal } from "./client.ts";
 
+/** How many times the transaction is run before a write conflict is given up on. */
+export const SAVE_ATTEMPTS = 4;
+
+/**
+ * SurrealDB's answer when two transactions write the same record at the same
+ * moment: one commits, the other is told "This transaction can be retried".
+ */
+export function isWriteConflict(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("Transaction conflict") ||
+    message.includes("can be retried");
+}
+
+/**
+ * Runs `write` again while SurrealDB asks for it. Anything else that goes
+ * wrong, and a conflict on the last attempt, is thrown as it is.
+ */
+export async function retryOnWriteConflict<T>(
+  write: () => Promise<T>,
+  attempts: number = SAVE_ATTEMPTS,
+): Promise<T> {
+  for (let attempt = 1;; attempt++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (attempt >= attempts || !isWriteConflict(error)) throw error;
+    }
+  }
+}
+
 export function createConversationStore(db: Surreal): ConversationStore {
   return {
     async save(
@@ -24,8 +54,14 @@ export function createConversationStore(db: Surreal): ConversationStore {
         );
 
       // One round trip, all-or-nothing: a conversation never exists without its messages.
-      await db.query(
-        `BEGIN TRANSACTION;
+      //
+      // Two fruits that arrive at the same moment and are each other's best
+      // match both mark the same edge as told. SurrealDB lets one transaction
+      // through and asks the other to try again; the second time it finds
+      // the edge marked (`toldAt = NONE` no longer matches) and only stores
+      // its own conversation. Nothing was written by the attempt that lost,
+      // so the same conversation id is used again.
+      const query = `BEGIN TRANSACTION;
          CREATE $id CONTENT $conversation;
          FOR $message IN $messages {
            CREATE message CONTENT {
@@ -47,8 +83,9 @@ export function createConversationStore(db: Surreal): ConversationStore {
            UPDATE matched_with SET toldAt = $now
              WHERE in = $partner AND out = $fruit AND toldAt = NONE RETURN NONE;
          };
-         COMMIT TRANSACTION;`,
-        {
+         COMMIT TRANSACTION;`;
+      await retryOnWriteConflict(() =>
+        db.query(query, {
           id: new RecordId("conversation", key),
           fruit: new StringRecordId(fruitId),
           // Absent when nobody else was told: the query then skips the edge.
@@ -72,7 +109,7 @@ export function createConversationStore(db: Surreal): ConversationStore {
               ? { recipient: new StringRecordId(recipientId) }
               : {}),
           })),
-        },
+        })
       );
       return `conversation:${key}`;
     },
