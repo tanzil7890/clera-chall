@@ -1,0 +1,94 @@
+import {
+  formatCompact,
+  formatDuration,
+  formatPercent,
+  GREAT_PEAR_THRESHOLD,
+  percent,
+} from "@/lib/format";
+import type { DashboardMetrics } from "@/lib/types";
+
+interface StatTileProps {
+  label: string;
+  value: string;
+  /** Says exactly what the number is, so it cannot be misread. */
+  note: string;
+}
+
+function StatTile({ label, value, note }: StatTileProps) {
+  return (
+    <div className="metric-card">
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="mt-2 text-3xl font-semibold tracking-tight">{value}</dd>
+      <dd className="mt-2 text-sm text-muted">{note}</dd>
+    </div>
+  );
+}
+
+/**
+ * The headline numbers. Each tile answers one question about whether the
+ * matchmaking works, and its note defines the number.
+ */
+export function KpiRow({ metrics }: { metrics: DashboardMetrics }) {
+  const { lift, llm, coverage } = metrics;
+  const threshold = percent(GREAT_PEAR_THRESHOLD);
+  const liftPoints = lift ? percent(lift.meanBest) - percent(lift.meanPool) : null;
+
+  return (
+    <dl className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <StatTile
+        label="Great pears"
+        value={formatPercent(metrics.greatPearRate)}
+        note={metrics.conversations === 0
+          ? `Share of arrivals whose best match scores ${threshold}% or higher.`
+          : `${metrics.greatPears} of ${metrics.conversations} arrivals got a best match of ${threshold}% or higher.`}
+      />
+      <StatTile
+        label="Best match vs. pool average"
+        value={liftPoints === null ? "—" : `+${liftPoints} pts`}
+        note={lift
+          ? `Best match ${formatPercent(lift.meanBest)} against ${
+            formatPercent(lift.meanPool)
+          } for an average partner, over ${lift.conversations} ${
+            lift.conversations === 1 ? "arrival" : "arrivals"
+          } with a recorded baseline.`
+          : "How much better the proposed partner is than an average one. Recorded for new conversations."}
+      />
+      <StatTile
+        label="Average best match"
+        value={formatPercent(metrics.meanBestScore)}
+        note={`Mean mutual score of the top proposal per arrival; median ${
+          formatPercent(metrics.medianBestScore)
+        }.`}
+      />
+      <StatTile
+        label="Gap between the two sides"
+        value={metrics.meanDirectionGap === null
+          ? "—"
+          : `${percent(metrics.meanDirectionGap)} pts`}
+        note="Average difference between how well each side's wishes are met, over all proposals. 0 means both are equally happy."
+      />
+      <StatTile
+        label="Fruits with a proposal"
+        value={coverage.total === 0
+          ? "—"
+          : `${coverage.matched} of ${coverage.total}`}
+        note={`Fruits that appear in at least one proposed pair${
+          coverage.total === 0
+            ? "."
+            : ` (${formatPercent(coverage.matched / coverage.total)}).`
+        }`}
+      />
+      <StatTile
+        label="Told by the LLM"
+        value={metrics.conversations === 0
+          ? "—"
+          : `${llm.narrated} of ${metrics.conversations}`}
+        note={llm.narrated === 0
+          ? "Results written by the model. The rest used the built-in template."
+          : `Model answered in ${formatDuration(llm.meanLatencyMs)} on average; ${
+            formatCompact(llm.inputTokens)
+          } tokens in, ${formatCompact(llm.outputTokens)} out. ${llm.template} used the template.`}
+      />
+    </dl>
+  );
+}

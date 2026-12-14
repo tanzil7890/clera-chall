@@ -1,44 +1,47 @@
-import type { MatchMetrics } from "./page";
-
-// =============================================================================
-// ⚠️  DISCLAIMER
-// =============================================================================
-// This loader is EXAMPLE SCAFFOLDING. You should:
-// - Define your own data types based on your solution
-// - Implement actual database queries to SurrealDB
-// - Add whatever data fetching logic your dashboard needs
-//
-// The structure here is just one possible approach - feel free to do
-// something completely different!
-// =============================================================================
-
-export interface DashboardData {
-  metrics: MatchMetrics;
-  // Add whatever your dashboard needs!
-}
+import "server-only";
+import { Effect } from "effect";
+import {
+  type DashboardPageData,
+  isConversationId,
+  loadDashboardPage,
+} from "@/lib/server/queries";
 
 /**
  * Server-side data loader for the dashboard page.
  *
- * ⚠️ This is placeholder code! Replace with your actual implementation.
- *
- * This function runs on the server and can:
- * - Query SurrealDB directly
- * - Call edge functions
- * - Access server-only resources
+ * Everything is read from SurrealDB in one connection, as a read-only user.
+ * A failure is returned as data, not thrown: the page then explains what is
+ * wrong and how to fix it, instead of showing a stack trace.
  */
-export async function getDashboardData(): Promise<DashboardData> {
-  // Simulate network delay for loading state demo
-  await new Promise((resolve) => setTimeout(resolve, 500));
+export type DashboardLoad =
+  | { ok: true; data: DashboardPageData; requestedConversationMissing: boolean }
+  | { ok: false; kind: "config" | "database"; message: string };
 
-  // TODO: Replace with actual SurrealDB or supabase queries
+export async function getDashboardData(
+  conversationParam: string | undefined,
+): Promise<DashboardLoad> {
+  const conversationId = isConversationId(conversationParam)
+    ? conversationParam
+    : undefined;
 
-  const metrics: MatchMetrics = {
-    totalApples: 0,
-    totalOranges: 0,
-    totalMatches: 0,
-    successRate: 0,
-  };
-
-  return { metrics };
+  return Effect.runPromise(
+    loadDashboardPage(conversationId).pipe(
+      Effect.match({
+        onSuccess: (data): DashboardLoad => ({
+          ok: true,
+          data,
+          requestedConversationMissing: conversationParam !== undefined &&
+            data.activeConversation === null,
+        }),
+        onFailure: (error): DashboardLoad => {
+          console.error("Loading the dashboard failed:", error);
+          return {
+            ok: false,
+            kind: error._tag === "ConfigError" ? "config" : "database",
+            message: error.message,
+          };
+        },
+      }),
+    ),
+  );
 }

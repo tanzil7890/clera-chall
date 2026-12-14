@@ -230,3 +230,210 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-muted);
 }
+
+/* =============================================================================
+   DATA VISUALISATION
+   Colours follow one rule each (see docs/IMPLEMENTATION_GUIDE.md, Phase 8):
+   - one series hue (blue) for magnitude; grey for context;
+   - wish outcomes on a blue → grey → red diverging scale, always next to an
+     icon and a label, never colour alone;
+   - text never wears a series colour.
+   Both modes were checked with a CVD/contrast validator against the card
+   surfaces (#ffffff and #18181b).
+   ============================================================================= */
+
+:root {
+  --viz-series: #2a78d6;
+  --viz-series-soft: #86b6ef;
+  --viz-context: #898781;
+  --viz-negative: #e34948;
+  --viz-neutral: #c3c2b7;
+  --viz-grid: #e4e4e7;
+  --viz-track: #f4f4f5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --viz-series: #3987e5;
+    --viz-series-soft: #1c5cab;
+    --viz-context: #898781;
+    --viz-negative: #e66767;
+    --viz-neutral: #52514e;
+    --viz-grid: #27272a;
+    --viz-track: #27272a;
+  }
+}
+
+/* A hover/focus target and the tooltip it reveals. No JavaScript involved:
+   the same details appear on keyboard focus as on hover. */
+.viz-hit {
+  position: relative;
+  outline: none;
+}
+
+.viz-hit:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.viz-tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: none;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--radius-md);
+  background: var(--color-foreground);
+  color: var(--color-background);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: left;
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+}
+
+.viz-tip--start {
+  left: 0;
+  transform: none;
+}
+
+.viz-tip--end {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* Inside a chart the tooltip sits at the top of the plot, not above it. */
+.viz-tip--inside {
+  top: 0.25rem;
+  bottom: auto;
+}
+
+.viz-hit:hover > .viz-tip,
+.viz-hit:focus-visible > .viz-tip {
+  display: block;
+}
+
+.viz-tip strong {
+  font-weight: 600;
+}
+
+/* Marks that only appear for the hovered position (crosshair, hover dots). */
+.viz-on-hover {
+  opacity: 0;
+}
+
+.viz-hit:hover > .viz-on-hover,
+.viz-hit:focus-visible > .viz-on-hover {
+  opacity: 1;
+}
+
+/* A column of a bar chart: capped width, rounded data end, square baseline. */
+.viz-column {
+  width: min(24px, 70%);
+  border-radius: 4px 4px 0 0;
+  background: var(--viz-series);
+  transition: filter 0.15s ease;
+}
+
+.viz-hit:hover > .viz-column,
+.viz-hit:focus-visible > .viz-column {
+  filter: brightness(1.15);
+}
+
+/* A dot on a line: series colour with a ring in the surface colour. */
+.viz-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 2px var(--color-card);
+}
+
+/* =============================================================================
+   CONVERSATION VIEW
+   ============================================================================= */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.outcome-icon {
+  display: inline-flex;
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.outcome-icon--met {
+  background: var(--viz-series);
+}
+
+.outcome-icon--partial {
+  background: var(--viz-series-soft);
+  color: #0b0b0b;
+}
+
+.outcome-icon--unknown {
+  background: var(--viz-neutral);
+  color: #0b0b0b;
+}
+
+.outcome-icon--unmet {
+  background: var(--viz-negative);
+}
+
+@media (prefers-color-scheme: dark) {
+  .outcome-icon--partial,
+  .outcome-icon--unknown {
+    color: #ffffff;
+  }
+}
+
+.bubble {
+  max-width: 42rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-card);
+  line-height: 1.55;
+}
+
+.bubble--fruit {
+  border-top-left-radius: var(--radius-sm);
+  background: var(--color-card-hover);
+}
+
+.bubble--matchmaker {
+  border-top-right-radius: var(--radius-sm);
+  border-color: var(--color-pear);
+  background: color-mix(in srgb, var(--color-pear) 12%, var(--color-card));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-pulse-subtle {
+    animation: none;
+  }
+}

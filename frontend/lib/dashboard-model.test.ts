@@ -1,0 +1,327 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildHistogram,
+  buildMetrics,
+  buildWishOutcomes,
+  type RawConversation,
+  type RawEdge,
+  type RawMetrics,
+  toConversationDetail,
+  toConversationSummary,
+} from "./dashboard-model.ts";
+import type { ConversationMessage, FruitType } from "./types.ts";
+
+// -----------------------------------------------------------------------------
+// fixtures
+// -----------------------------------------------------------------------------
+
+const attributes = {
+  size: 7,
+  weight: 180,
+  hasStem: true,
+  hasLeaf: false,
+  hasWorm: false,
+  shineFactor: "shiny" as const,
+  hasChemicals: null,
+};
+
+const fruit = (id: string, type: FruitType) => ({
+  id,
+  type,
+  source: "generated" as const,
+  attributes,
+  preferences: { hasWorm: false },
+  communication: { attributes: "about me", preferences: "my wishes" },
+});
+
+const emptyRaw: RawMetrics = {
+  pool: [],
+  conversations: undefined,
+  lift: undefined,
+  llm: [],
+  proposals: undefined,
+  histogram: [],
+  trend: [],
+  outcomes: [],
+  topPears: [],
+  matchedFruits: 0,
+};
+
+// -----------------------------------------------------------------------------
+// metrics
+// -----------------------------------------------------------------------------
+
+test("an empty database yields zeros and nulls, never NaN", () => {
+  const metrics = buildMetrics(emptyRaw);
+  assert.equal(metrics.conversations, 0);
+  assert.equal(metrics.greatPearRate, null);
+  assert.equal(metrics.meanBestScore, null);
+  assert.equal(metrics.lift, null);
+  assert.equal(metrics.meanDirectionGap, null);
+  assert.deepEqual(metrics.coverage, { matched: 0, total: 0 });
+  assert.equal(metrics.bestScoreHistogram.length, 10);
+  assert.deepEqual(metrics.trend, []);
+});
+
+test("pool is split by type and by source", () => {
+  const { pool } = buildMetrics({
+    ...emptyRaw,
+    pool: [
+      { type: "apple", source: "seed", total: 20 },
+      { type: "apple", source: "generated", total: 11 },
+      { type: "orange", source: "seed", total: 20 },
+      { type: "orange", source: "generated", total: 11 },
+    ],
+  });
+  assert.deepEqual(pool, {
+    apples: 31,
+    oranges: 31,
+    seed: 40,
+    generated: 22,
+    total: 62,
+  });
+});
+
+test("great-pear rate is great / conversations", () => {
+  const metrics = buildMetrics({
+    ...emptyRaw,
+    conversations: {
+      conversations: 22,
+      great: 21,
+      unmatched: 0,
+      meanBest: 0.9606,
+      medianBest: 1,
+      meanDurationMs: 3472.7,
+    },
+  });
+  assert.equal(metrics.greatPears, 21);
+  assert.equal(metrics.greatPearRate, 21 / 22);
+  assert.equal(metrics.medianBestScore, 1);
+});
+
+test("lift is reported only over conversations that have a baseline", () => {
+  const without = buildMetrics({
+    ...emptyRaw,
+    lift: { n: 0, meanBest: null, meanPool: null },
+  });
+  assert.equal(without.lift, null);
+
+  const withBaseline = buildMetrics({
+    ...emptyRaw,
+    lift: { n: 3, meanBest: 0.95, meanPool: 0.31 },
+  });
+  assert.deepEqual(withBaseline.lift, {
+    conversations: 3,
+    meanBest: 0.95,
+    meanPool: 0.31,
+  });
+});
+
+test("llm usage separates narrated from template conversations", () => {
+  const { llm } = buildMetrics({
+    ...emptyRaw,
+    llm: [
+      {
+        used: false,
+        n: 5,
+        meanLatencyMs: null,
+        inputTokens: 0,
+        outputTokens: 0,
+      },
+      {
+        used: true,
+        n: 17,
+        meanLatencyMs: 4450.4,
+        inputTokens: 59000,
+        outputTokens: 6900,
+      },
+    ],
+  });
+  assert.deepEqual(llm, {
+    narrated: 17,
+    template: 5,
+    meanLatencyMs: 4450.4,
+    inputTokens: 59000,
+    outputTokens: 6900,
+  });
+});
+
+test("trend is returned oldest first", () => {
+  const { trend } = buildMetrics({
+    ...emptyRaw,
+    trend: [
+      {
+        id: "conversation:b",
+        createdAt: "2026-12-14T00:02:00Z",
+        type: "orange",
+        topScore: 1,
+        poolMeanScore: 0.23,
+      },
+      { id: "conversation:a", createdAt: "2026-12-14T00:01:00Z", type: "apple" },
+    ],
+  });
+  assert.deepEqual(trend.map((point) => point.conversationId), [
+    "conversation:a",
+    "conversation:b",
+  ]);
+  assert.deepEqual(trend[0], {
+    conversationId: "conversation:a",
+    createdAt: "2026-12-14T00:01:00Z",
+    fruitType: "apple",
+    best: null,
+    pool: null,
+  });
+  assert.equal(trend[1].pool, 0.23);
+});
+
+test("histogram always has ten buckets and folds 100% into the last", () => {
+  // SurrealDB returns the bucket as 7.0, 8.0, 9 — numbers, sometimes floats.
+  const buckets = buildHistogram([
+    { bucket: 7.0, n: 1 },
+    { bucket: 8.0, n: 3 },
+    { bucket: 9, n: 17 },
+    { bucket: 10, n: 2 },
+  ]);
+  assert.equal(buckets.length, 10);
+  assert.deepEqual(buckets.map((bucket) => bucket.count), [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    3,
+    19,
+  ]);
+  assert.deepEqual(
+    [buckets[0].fromPercent, buckets[0].toPercent, buckets[9].toPercent],
+    [0, 10, 100],
+  );
+});
+
+test("wish outcomes are pivoted per attribute in a fixed order", () => {
+  const rows = buildWishOutcomes([
+    { attribute: "hasWorm", outcome: "met", n: 97 },
+    { attribute: "hasWorm", outcome: "unknown", n: 5 },
+    { attribute: "hasWorm", outcome: "unmet", n: 2 },
+    { attribute: "size", outcome: "partial", n: 4 },
+    { attribute: "size", outcome: "met", n: 30 },
+  ]);
+  assert.deepEqual(rows, [
+    { attribute: "size", met: 30, partial: 4, unknown: 0, unmet: 0, total: 34 },
+    {
+      attribute: "hasWorm",
+      met: 97,
+      partial: 0,
+      unknown: 5,
+      unmet: 2,
+      total: 104,
+    },
+  ]);
+});
+
+// -----------------------------------------------------------------------------
+// conversations
+// -----------------------------------------------------------------------------
+
+test("summary normalises missing scores to null", () => {
+  const summary = toConversationSummary({
+    id: "conversation:conv_1",
+    createdAt: "2026-12-14T00:00:00Z",
+    fruitId: "fruit:apple_1",
+    type: "apple",
+    matchCount: 0,
+    llmUsed: false,
+    durationMs: 12,
+  });
+  assert.equal(summary.topScore, null);
+  assert.equal(summary.poolMeanScore, null);
+  assert.equal(summary.fruitType, "apple");
+});
+
+const messages: ConversationMessage[] = [
+  {
+    seq: 2,
+    role: "fruit",
+    kind: "preferences",
+    content: "b",
+    createdAt: "2026-12-14T00:00:00Z",
+  },
+  {
+    seq: 1,
+    role: "fruit",
+    kind: "attributes",
+    content: "a",
+    createdAt: "2026-12-14T00:00:00Z",
+  },
+];
+
+const conversation = (type: FruitType): RawConversation => ({
+  id: "conversation:conv_1",
+  createdAt: "2026-12-14T00:00:00Z",
+  candidatesConsidered: 31,
+  matchCount: 2,
+  topScore: 0.9,
+  poolMeanScore: 0.23,
+  algorithmVersion: "v1",
+  durationMs: 4684,
+  llm: { used: false, fallbackReason: "missing_api_key" },
+  fruit: fruit(`fruit:${type}_new`, type),
+});
+
+const edge = (rank: number): RawEdge => ({
+  rank,
+  mutualScore: 0.9,
+  appleToOrangeScore: 0.8,
+  orangeToAppleScore: 1,
+  breakdown: {
+    apple: [{ attribute: "hasWorm", outcome: "met", satisfaction: 1, weight: 2 }],
+    orange: [],
+  },
+  apple: fruit("fruit:apple_a", "apple"),
+  orange: fruit("fruit:orange_o", "orange"),
+});
+
+test("for an apple, the partner is the orange and its own wishes are the apple's", () => {
+  const detail = toConversationDetail(conversation("apple"), messages, [
+    edge(2),
+    edge(1),
+  ]);
+  assert.deepEqual(detail.matches.map((match) => match.rank), [1, 2]);
+  const [first] = detail.matches;
+  assert.equal(first.partner.id, "fruit:orange_o");
+  assert.equal(first.fruitLikesPartner.score, 0.8);
+  assert.equal(first.fruitLikesPartner.criteria.length, 1);
+  assert.equal(first.partnerLikesFruit.score, 1);
+  assert.equal(first.partnerLikesFruit.criteria.length, 0);
+});
+
+test("for an orange, the same edge is read from the other side", () => {
+  const detail = toConversationDetail(conversation("orange"), messages, [
+    edge(1),
+  ]);
+  const [first] = detail.matches;
+  assert.equal(first.partner.id, "fruit:apple_a");
+  assert.equal(first.fruitLikesPartner.score, 1);
+  assert.equal(first.fruitLikesPartner.criteria.length, 0);
+  assert.equal(first.partnerLikesFruit.score, 0.8);
+  assert.equal(first.partnerLikesFruit.criteria.length, 1);
+});
+
+test("detail sorts messages and fills absent llm fields with null", () => {
+  const detail = toConversationDetail(conversation("apple"), messages, []);
+  assert.deepEqual(detail.messages.map((message) => message.seq), [1, 2]);
+  assert.deepEqual(detail.llm, {
+    used: false,
+    model: null,
+    latencyMs: null,
+    inputTokens: null,
+    outputTokens: null,
+    fallbackReason: "missing_api_key",
+  });
+  assert.equal(detail.poolMeanScore, 0.23);
+  assert.equal(detail.fruit.type, "apple");
+});

@@ -1,0 +1,184 @@
+/**
+ * Types shared by the dashboard's server and client code.
+ *
+ * The fruit and scoring types come straight from the edge-function sources,
+ * so the dashboard cannot drift from what the pipeline writes. These are
+ * type-only imports: nothing from the backend is bundled into the frontend.
+ */
+import type {
+  FruitAttributes,
+  FruitPreferences,
+  FruitType,
+  ShineFactor,
+} from "../../supabase/functions/_shared/generateFruit.ts";
+import type {
+  Communication,
+  CriterionOutcome,
+  CriterionResult,
+  FruitSource,
+  MessageKind,
+  MessageRole,
+} from "../../supabase/functions/_shared/domain.ts";
+
+export type {
+  Communication,
+  CriterionOutcome,
+  CriterionResult,
+  FruitAttributes,
+  FruitPreferences,
+  FruitSource,
+  FruitType,
+  MessageKind,
+  MessageRole,
+  ShineFactor,
+};
+
+// =============================================================================
+// CONVERSATIONS
+// =============================================================================
+
+/** A fruit as the dashboard shows it. */
+export interface FruitProfile {
+  id: string;
+  type: FruitType;
+  source: FruitSource;
+  attributes: FruitAttributes;
+  preferences: FruitPreferences;
+  communication: Communication;
+}
+
+/** One row of the conversation list. */
+export interface ConversationSummary {
+  id: string;
+  createdAt: string;
+  fruitId: string;
+  fruitType: FruitType;
+  matchCount: number;
+  /** Mutual score of the best match, 0..1; null when nothing was proposed. */
+  topScore: number | null;
+  /** Mean mutual score over every candidate; null for older conversations. */
+  poolMeanScore: number | null;
+  llmUsed: boolean;
+  durationMs: number;
+}
+
+export interface ConversationMessage {
+  seq: number;
+  role: MessageRole;
+  kind: MessageKind;
+  content: string;
+  createdAt: string;
+}
+
+/** A proposed partner, seen from the fruit the conversation is about. */
+export interface ConversationMatch {
+  rank: number;
+  partner: FruitProfile;
+  mutualScore: number;
+  /** How well the partner satisfies the fruit's wishes. */
+  fruitLikesPartner: { score: number; criteria: CriterionResult[] };
+  /** How well the fruit satisfies the partner's wishes. */
+  partnerLikesFruit: { score: number; criteria: CriterionResult[] };
+}
+
+export interface ConversationLlm {
+  used: boolean;
+  model: string | null;
+  latencyMs: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  fallbackReason: string | null;
+}
+
+/** Everything needed to draw one conversation. */
+export interface ConversationDetail extends ConversationSummary {
+  candidatesConsidered: number;
+  algorithmVersion: string;
+  fruit: FruitProfile;
+  llm: ConversationLlm;
+  messages: ConversationMessage[];
+  matches: ConversationMatch[];
+}
+
+// =============================================================================
+// METRICS
+// =============================================================================
+
+export interface HistogramBucket {
+  /** 0..9 — bucket i covers [i*10, (i+1)*10) percent; the last includes 100. */
+  index: number;
+  fromPercent: number;
+  toPercent: number;
+  count: number;
+}
+
+export interface TrendPoint {
+  conversationId: string;
+  createdAt: string;
+  fruitType: FruitType;
+  best: number | null;
+  pool: number | null;
+}
+
+export interface WishOutcomeRow {
+  attribute: keyof FruitAttributes;
+  met: number;
+  partial: number;
+  unknown: number;
+  unmet: number;
+  total: number;
+}
+
+export interface TopPear {
+  appleId: string;
+  orangeId: string;
+  mutualScore: number;
+  appleToOrangeScore: number;
+  orangeToAppleScore: number;
+  wishesChecked: number;
+  createdAt: string;
+}
+
+export interface DashboardMetrics {
+  pool: {
+    apples: number;
+    oranges: number;
+    seed: number;
+    generated: number;
+    total: number;
+  };
+  conversations: number;
+  proposals: number;
+  /** Conversations whose best match reached GREAT_PEAR_THRESHOLD. */
+  greatPears: number;
+  /** greatPears / conversations, 0..1; null without conversations. */
+  greatPearRate: number | null;
+  /** Conversations that ended without a single proposal. */
+  unmatched: number;
+  meanBestScore: number | null;
+  medianBestScore: number | null;
+  /** Best match vs. pool average, over the conversations that have both. */
+  lift: { conversations: number; meanBest: number; meanPool: number } | null;
+  /** Mean |apple→orange − orange→apple| over all proposals, 0..1. */
+  meanDirectionGap: number | null;
+  /** Fruits that appear in at least one proposal. */
+  coverage: { matched: number; total: number };
+  llm: {
+    narrated: number;
+    template: number;
+    meanLatencyMs: number | null;
+    inputTokens: number;
+    outputTokens: number;
+  };
+  meanDurationMs: number | null;
+  bestScoreHistogram: HistogramBucket[];
+  /** Oldest first. */
+  trend: TrendPoint[];
+  wishOutcomes: WishOutcomeRow[];
+  topPears: TopPear[];
+}
+
+export interface DashboardData {
+  metrics: DashboardMetrics;
+  conversations: ConversationSummary[];
+}
