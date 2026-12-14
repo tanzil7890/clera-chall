@@ -39,26 +39,30 @@ Last updated 2026-12-13. Work happens on branch `feat/steps-3-5`; `main` holds t
 | [2 — Foundations](#phase-2--foundations-no-behaviour-change) | ✅ Done | `3febb31` | 28 tests pass; type-check, lint and format clean; no lockfile in the function folders; endpoints unchanged after the function server reloaded with the new import maps |
 | [3 — Step 3: schema, store, seed](#phase-3--step-3-schema-fruit-store-seed-data) | ✅ Done | `4e47fd8` | `pnpm db:setup` loads 20 apples and 20 oranges and is idempotent; all 40 stored fruits equal the source file; 28 tests pass; `functions:check` exits 0; endpoints unchanged |
 | [4 — Step 4: matching](#phase-4--step-4-matching) | ✅ Done | `a709a2f` | 45 tests pass; `functions:check` exits 0; match edges written and read back correctly on a live database; endpoints unchanged |
-| [5 — Step 5: LLM narration](#phase-5--step-5-llm-narration) | ⬜ Next | — | — |
-| [6 — Wire up and switch over](#phase-6--wire-up-and-switch-over) | ⬜ Not started | — | — |
-| [7 — Prove it and document it](#phase-7--prove-it-and-document-it) | ⬜ Not started | — | — |
+| [5 — Step 5: LLM narration](#phase-5--step-5-llm-narration) | ✅ Done | `cca48c8` | 48 tests pass; `functions:check` exits 0; narrator verified against a local mock of the LLM API; conversation store verified on a live database; endpoints unchanged |
+| [6 — Wire up and switch over](#phase-6--wire-up-and-switch-over) | ✅ Done | `3a2e9e2` | 52 tests pass; `functions:check` exits 0; both endpoints return the full pipeline response with 200 through `pnpm functions:serve`; fruits, edges, conversations and messages are in SurrealDB |
+| [7 — Prove it and document it](#phase-7--prove-it-and-document-it) | ⬜ Next | — | Needs an `ANTHROPIC_API_KEY` in `supabase/functions/.env` for the real model call |
 
-README status after Phase 4:
+README status after Phase 6:
 
 | README item | Status |
 | --- | --- |
 | Data Setup — seed data in SurrealDB | ✅ Done: 40 fruits loaded by `pnpm db:setup` |
-| Step 3 — store the fruit | 🟡 Code written and tested against the live database; **not yet called by the endpoints** (Phase 6) |
-| Step 4 — match the fruit | 🟡 Code written and tested; **not yet called by the endpoints** (Phase 6) |
-| Step 5 — communicate via LLM | ⬜ Not started (Phase 5) |
+| Step 3 — store the fruit | ✅ Live: every call to either endpoint stores the new fruit |
+| Step 4 — match the fruit | ✅ Live: candidates are read from SurrealDB, ranked, and the top matches written as edges |
+| Step 5 — communicate via LLM | 🟡 Live in the pipeline, **but no API key is configured yet**, so the message comes from the deterministic template (`"llm": {"used": false, "fallbackReason": "missing_api_key"}`). The model call itself has only been exercised against a local mock. Putting a key in `supabase/functions/.env` is Phase 7, step 1 |
 
-The endpoints still return `{"message":"Apple received"}` / `{"message":"Orange received"}`. That is intended: nothing changes for callers until the switch-over in Phase 6.
+The endpoints now return the full response described in [section 2](#2-what-you-are-building). The `message` key from the scaffold is still there.
+
+`README.md` itself still shows steps 3–5 as TODO and does not mention `pnpm db:up` / `pnpm db:setup`; updating it is Phase 7, step 4.
+
+Data note: verifying Phase 6 through the real endpoints added 5 generated fruits, 22 edges and 5 conversations to the local database, next to the 40 seed fruits. To start again from the seed data only: `docker compose down -v && pnpm db:up && pnpm db:setup` (this deletes everything in the local database).
 
 ---
 
 ## 1. Where the project stands today
 
-> This table describes the scaffold as it was before Phase 0. For the current state see [Progress](#progress): the seed data is now in SurrealDB and the code for steps 3 and 4 exists and is tested, but the two `index.ts` files below are unchanged until Phase 6.
+> This table describes the scaffold as it was before Phase 0 and is kept as the record of the starting point; the line numbers refer to the baseline commit on `main`. For the current state see [Progress](#progress): since Phase 6 both `index.ts` files are 15 lines that delegate to `_shared/http.ts`.
 
 | README item | Status | Evidence |
 | --- | --- | --- |
@@ -225,7 +229,7 @@ Each of these was hit while verifying this guide. The phases are written to avoi
 | 1 | **A `deno.lock` inside a function folder.** Your local Deno (2.9) writes lockfile version 5; the edge runtime bundles an older Deno that cannot read it. Running `deno check` or `deno test` with a function's `deno.json` creates one. | Every request to that function fails: `worker boot error: … Failed reading lockfile … Unsupported lockfile version '5'` | Phase 2 adds `"lock": false` to both function `deno.json` files. If one ever appears: `rm supabase/functions/get-incoming-*/deno.lock`. |
 | 2 | **Deno sees the root `package.json`.** Without `--config`, Deno switches to `node_modules` resolution and looks for npm packages there. | `Could not find a matching package for 'npm:surrealdb@2.2.2' in the node_modules directory` | Always run Deno through the `pnpm` scripts from Phase 1, which pass `--config`. |
 | 3 | **Edge functions run inside Docker.** Inside that container `127.0.0.1` is the container itself. | `Cannot connect to SurrealDB at http://127.0.0.1:8000 …` | In `supabase/functions/.env` the URL is `http://host.docker.internal:8000`. From your own shell it is `http://127.0.0.1:8000`. |
-| 4 | **Environment is read when `functions serve` starts.** | `Missing required environment variable SURREAL_URL` after you created or edited the env file | Stop and restart `pnpm functions:serve` after any change to `supabase/functions/.env`. |
+| 4 | **The functions only see `supabase/functions/.env`.** Not the root `.env`, and not variables exported in your shell. | `Missing required environment variable SURREAL_URL` | The file must exist at exactly `supabase/functions/.env`. Corrected in Phase 6: the Supabase CLI (2.71.0) loads that file by itself, also with the bare `supabase functions serve`, and re-reads it whenever a file under `supabase/functions/` changes, so no manual restart is needed after an edit. `pnpm functions:serve` passes `--env-file` to make the source explicit. |
 | 5 | **Inline `npm:` imports fail Deno lint** (rule `no-import-prefix`; this workspace has Deno lint on). | Red squiggles and `deno lint` errors on `import … from "npm:…"` | Import by bare name (`"surrealdb"`) and pin the version in `deno.json`. Four `deno.json` files hold the pins; `importMaps.test.ts` fails if they drift. |
 | 6 | **SurrealDB 4 will not add a required field to a schemafull table that has rows.** | `Cannot change field … the table is SCHEMAFULL … and has rows, and the field's TYPE does not accept NONE: add MIGRATE EXISTING ROWS` | Never edit a migration that has been applied. Add `002_*.surql`; make new fields `option<…>` or give them a `MIGRATE EXISTING ROWS` clause. |
 | 7 | **SurrealDB root credentials are fixed on first start.** They are stored in the data volume. | You changed `SURREAL_ROOT_PASS` in `.env` and setup now fails with `There was a problem with authentication` | Use the original password, or reset the volume with `docker compose down -v` (this deletes all data; re-run `pnpm db:setup`). |
@@ -2013,6 +2017,15 @@ git add -A && git commit -m "feat: compatibility scoring, ranking and match stor
 
 ## Phase 5 — Step 5: LLM narration
 
+> **Status: ✅ Done on 2026-12-13** — commit `cca48c8` on `feat/steps-3-5`.
+> - All four source files and `supabase/functions/.env.example` created; byte-identical to the code blocks below.
+> - `supabase/functions/.env` created (git-ignored, mode 600): `SURREAL_PASS` copied from the root `.env`, **`ANTHROPIC_API_KEY` left empty**. No API key was used and no model call was made.
+> - Gate: `ok | 48 passed | 0 failed` (3 prompt tests added); `pnpm functions:check` exits 0; `git status` lists no `.env` file.
+> - `llm/narrator.ts` against a local mock of the LLM API, 11 checks: the request goes to `/v1/messages` with `model: claude-opus-5-5`, `max_tokens: 16000`, `output_config.effort: low`, `fallbacks: default`, the fallback beta header, the instructions as `system`, one `user` message, and no `temperature`, `top_p` or `thinking`; a reply is trimmed and its token usage recorded; a decline, a blank reply, an API 500, a timeout (1504 ms against a 1500 ms limit) and a missing key each return the template with the right reason and never throw.
+> - `db/conversationStore.ts` on a live database, in a throwaway namespace that was removed afterwards, 9 checks: id like `conversation:conv_<32 hex>`; summary, fruit link and LLM usage stored; five messages in order; content stored verbatim, including quotes, a backslash, SQL-looking text and emoji; nulls become absent fields; an invalid message, a duplicate `seq` and an unknown role are rejected and the whole conversation is rolled back.
+> - **One change to the code originally written in this guide:** a blank reply from the model used to be reported as `fallbackReason: "finish_reason_stop"`, which reads as if nothing went wrong. It is now `"empty_response"`. The code block and the table of reasons below already show the corrected version.
+> - Endpoints still returned the scaffold response at the end of this phase.
+
 **Goal:** the code that turns a ranked result into a message exists, with its fallback, plus the store for the conversation log.
 
 **Changes:** four new source files, one env template, one env file. No function code is wired yet.
@@ -2430,6 +2443,16 @@ git add -A && git commit -m "feat: LLM narrator with template fallback and conve
 ---
 
 ## Phase 6 — Wire up and switch over
+
+> **Status: ✅ Done on 2026-12-13** — commit `3a2e9e2` on `feat/steps-3-5`.
+> - `pipeline.ts`, `pipeline.test.ts`, `http.ts` created and both `index.ts` files replaced; all byte-identical to the code blocks below.
+> - Before the switch: `ok | 52 passed | 0 failed` (4 pipeline tests added) and `pnpm functions:check` exits 0.
+> - Pre-flight before the switch, 26 checks: the wired handler from `http.ts` was run under local Deno against a throwaway namespace, with the network restricted to localhost. Covered: response shape and headers; one fruit, five edges, one conversation and five messages written per call; stored edges equal the returned matches; edges point apple → orange for both fruit types; `OPTIONS` and bodiless `GET` behave as in the scaffold; the model path end to end against a local mock (`llm.used: true`); `MATCH_LIMIT` honoured, invalid value → 500 naming the variable; missing `SURREAL_URL` → 500; wrong password and unreachable database → 503 with nothing written; an empty pool → 200 with zero matches, and the next arrival of the other type finds that fruit.
+> - Gate, through the real `supabase functions serve` started with `pnpm functions:serve`: apple `200` in 0.55 s with message, fruit id `fruit:apple_…`, conversation id, five ranked matches and `meta.durationMs: 20`; orange `200`; `OPTIONS` `200` with the CORS headers.
+> - In SurrealDB afterwards: 40 seed fruits unchanged; 5 generated fruits; 22 edges, every one apple → orange; 5 conversations with 25 messages (5 each), each conversation belonging to a generated fruit; latest conversation reads `attributes, preferences, stored, matching, result`.
+> - Regression: no errors in the edge-runtime log; no lockfile in the function folders; `generateFruit.ts`, its tests, `supabase/config.toml`, `frontend/` and `data/` have no diff against the baseline; frontend `pnpm lint` and `tsc --noEmit` pass and `/dashboard` answers 200.
+> - `llm.used` is `false` with `fallbackReason: "missing_api_key"` in every response so far, because no key is configured. That is the one open item, and it is Phase 7, step 1.
+> - Two expectations in this guide were wrong and are corrected: the function server does not need a restart to see `supabase/functions/.env` (trap 4, step 7 below), and variables exported in your shell do not reach the functions.
 
 **Goal:** the pipeline runs end to end behind both endpoints. This is the only phase that changes what the endpoints return.
 
@@ -2921,6 +2944,8 @@ Deno.serve(createIncomingFruitHandler("orange"));
 
    From now on use this script instead of the bare `npx supabase functions serve --no-verify-jwt`.
 
+   What actually happened here: the restart turned out not to be required. The already-running bare server noticed the changed `index.ts` files, rebuilt its runtime, loaded `supabase/functions/.env` on its own and served the new pipeline. The restart was done anyway so that the server in use is the one started by the documented script.
+
 ### Gate
 
 ```bash
@@ -3080,7 +3105,7 @@ git add -A && git commit -m "docs: steps 3-5 implemented, update run instruction
 | --- | --- | --- |
 | `worker boot error … Unsupported lockfile version '5'` | Trap 1: a `deno.lock` in a function folder | `rm supabase/functions/get-incoming-*/deno.lock`; make sure both function `deno.json` files contain `"lock": false` |
 | `Could not find a matching package for 'npm:…' in the node_modules directory` | Trap 2: a Deno command without `--config` | Use the `pnpm` scripts |
-| `Missing required environment variable SURREAL_URL` | Trap 4: env file not loaded | Restart with `pnpm functions:serve`; check `supabase/functions/.env` exists |
+| `Missing required environment variable SURREAL_URL` | Trap 4: `supabase/functions/.env` is missing, misnamed, or lacks that line | Create it from `supabase/functions/.env.example`; the running server picks it up on the next file change, or restart `pnpm functions:serve` |
 | `Cannot connect to SurrealDB at http://127.0.0.1:8000 …` from a function | Trap 3 | `SURREAL_URL=http://host.docker.internal:8000` in `supabase/functions/.env` |
 | `Cannot connect to SurrealDB … Network is unreachable` or `no answer within 5000 ms` | SurrealDB is not running or not healthy | `pnpm db:up`; `docker compose ps`; `docker logs matchmaking_surrealdb` |
 | `… There was a problem with authentication` from a function | App password differs between the two `.env` files, or `pnpm db:setup` was not run after changing it | Make them equal, run `pnpm db:setup`, restart serve |
@@ -3198,7 +3223,7 @@ Verified by execution, in an isolated copy of this repository:
 Not verified:
 
 - **A call to the real model.** No API key was used to produce this guide. Phase 7 step 1 is that test.
-- `supabase functions serve --env-file …` itself. The functions were run in the same runtime image with the same variables passed directly; the flag is documented Supabase CLI behaviour. The Phase 6 gate confirms it.
+- ~~`supabase functions serve --env-file …` itself.~~ Verified in Phase 6 in this repository: both `pnpm functions:serve` and the bare command load `supabase/functions/.env`, and an edit to that file takes effect without a restart.
 - Linux without Docker Desktop (see the last troubleshooting row).
 - Everything in section 8.
 
