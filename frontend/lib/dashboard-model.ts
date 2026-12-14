@@ -60,6 +60,14 @@ export interface RawMetrics {
     outputTokens: number | null;
   }[];
   proposals: { proposals: number; meanGap: number | null } | undefined;
+  partners:
+    | {
+      told: number;
+      byModel: number;
+      inputTokens: number | null;
+      outputTokens: number | null;
+    }
+    | undefined;
   histogram: { bucket: number; n: number }[];
   /** Newest first, as queried. */
   trend: {
@@ -105,7 +113,19 @@ export interface RawConversation {
   algorithmVersion: string;
   durationMs: number;
   llm: Partial<ConversationLlm> & { used: boolean };
+  /** Absent before both parties were told, and when nobody was told. */
+  partner?: string | null;
+  partnerLlm?: Partial<ConversationLlm> | null;
   fruit: RawFruit;
+}
+
+export interface RawMessage {
+  seq: number;
+  role: ConversationMessage["role"];
+  kind: ConversationMessage["kind"];
+  content: string;
+  createdAt: string;
+  recipient?: string | null;
 }
 
 export interface RawEdge {
@@ -125,6 +145,20 @@ export interface RawEdge {
 /** SurrealDB returns NaN-ish aggregates as null and absent fields as undefined. */
 function numberOrNull(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** The database omits fields that have no value; the views want explicit nulls. */
+function toLlm(
+  raw: Partial<ConversationLlm> | null | undefined,
+): ConversationLlm {
+  return {
+    used: raw?.used === true,
+    model: raw?.model ?? null,
+    latencyMs: numberOrNull(raw?.latencyMs),
+    inputTokens: numberOrNull(raw?.inputTokens),
+    outputTokens: numberOrNull(raw?.outputTokens),
+    fallbackReason: raw?.fallbackReason ?? null,
+  };
 }
 
 function toProfile(fruit: RawFruit): FruitProfile {
@@ -162,7 +196,7 @@ export function toConversationSummary(row: RawSummaryRow): ConversationSummary {
  */
 export function toConversationDetail(
   conversation: RawConversation,
-  messages: ConversationMessage[],
+  messages: RawMessage[],
   edges: RawEdge[],
 ): ConversationDetail {
   const fruit = toProfile(conversation.fruit);
@@ -186,6 +220,28 @@ export function toConversationDetail(
     })
     .sort((a, b) => a.rank - b.rank);
 
+  const ordered = messages
+    .map((message): ConversationMessage => ({
+      seq: message.seq,
+      role: message.role,
+      kind: message.kind,
+      content: message.content,
+      createdAt: message.createdAt,
+      recipientId: message.recipient ?? null,
+    }))
+    .sort((a, b) => a.seq - b.seq);
+
+  // A conversation ends with one result per party that was told. Each is
+  // addressed to its reader; results from before both parties were told carry
+  // no address and were always meant for the arriving fruit.
+  const results = ordered.filter((message) => message.kind === "result");
+  const partnerId = conversation.partner ?? null;
+  const toPartner = partnerId === null
+    ? undefined
+    : results.find((message) => message.recipientId === partnerId);
+  const toFruit = results.find((message) => message.recipientId === fruit.id) ??
+    results.find((message) => message.recipientId === null);
+
   return {
     id: conversation.id,
     createdAt: conversation.createdAt,
@@ -199,15 +255,16 @@ export function toConversationDetail(
     candidatesConsidered: conversation.candidatesConsidered,
     algorithmVersion: conversation.algorithmVersion,
     fruit,
-    llm: {
-      used: conversation.llm.used,
-      model: conversation.llm.model ?? null,
-      latencyMs: numberOrNull(conversation.llm.latencyMs),
-      inputTokens: numberOrNull(conversation.llm.inputTokens),
-      outputTokens: numberOrNull(conversation.llm.outputTokens),
-      fallbackReason: conversation.llm.fallbackReason ?? null,
-    },
-    messages: [...messages].sort((a, b) => a.seq - b.seq),
+    resultMessage: toFruit?.content ?? null,
+    llm: toLlm(conversation.llm),
+    partner: partnerId !== null && toPartner
+      ? {
+        fruitId: partnerId,
+        message: toPartner.content,
+        llm: toLlm(conversation.partnerLlm),
+      }
+      : null,
+    messages: ordered,
     matches,
   };
 }
@@ -291,8 +348,14 @@ export function buildMetrics(raw: RawMetrics): DashboardMetrics {
       narrated: narrated?.n ?? 0,
       template: template?.n ?? 0,
       meanLatencyMs: numberOrNull(narrated?.meanLatencyMs),
-      inputTokens: narrated?.inputTokens ?? 0,
-      outputTokens: narrated?.outputTokens ?? 0,
+      inputTokens: (narrated?.inputTokens ?? 0) +
+        (raw.partners?.inputTokens ?? 0),
+      outputTokens: (narrated?.outputTokens ?? 0) +
+        (raw.partners?.outputTokens ?? 0),
+    },
+    partners: {
+      told: raw.partners?.told ?? 0,
+      byModel: raw.partners?.byModel ?? 0,
     },
     meanDurationMs: numberOrNull(raw.conversations?.meanDurationMs),
     bestScoreHistogram: buildHistogram(raw.histogram),

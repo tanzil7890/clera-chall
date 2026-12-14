@@ -17,25 +17,43 @@ import {
 import { formatUtc } from "@/lib/time";
 import type {
   ConversationDetail,
+  ConversationLlm,
   ConversationMatch,
   CriterionResult,
   FruitPreferences,
   FruitProfile,
-  MessageKind,
+  FruitType,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // =============================================================================
-// THE FIVE STEPS OF THE TASK FLOW
+// THE STEPS OF THE TASK FLOW
 // =============================================================================
 
-const STEPS: { kind: MessageKind; label: string }[] = [
-  { kind: "attributes", label: "Introduces itself" },
-  { kind: "preferences", label: "Says what it wants" },
-  { kind: "stored", label: "Stored in SurrealDB" },
-  { kind: "matching", label: "Matched" },
-  { kind: "result", label: "Told the result" },
+type StepId =
+  | "attributes"
+  | "preferences"
+  | "stored"
+  | "matching"
+  | "result"
+  | "partner";
+
+interface Step {
+  id: StepId;
+  label: string;
+}
+
+/** The five steps every conversation goes through. */
+const STEPS: Step[] = [
+  { id: "attributes", label: "Introduces itself" },
+  { id: "preferences", label: "Says what it wants" },
+  { id: "stored", label: "Stored in SurrealDB" },
+  { id: "matching", label: "Matched" },
+  { id: "result", label: "Told the result" },
 ];
+
+/** The sixth, when there is a match: the other party hears about it too. */
+const PARTNER_STEP: Step = { id: "partner", label: "Partner told too" };
 
 /** Time between two steps while a fresh conversation is replayed. */
 const REPLAY_INTERVAL_MS = 700;
@@ -210,13 +228,13 @@ function MatchRow({
   );
 }
 
-function StepStrip({ done }: { done: number }) {
+function StepStrip({ steps, done }: { steps: Step[]; done: number }) {
   return (
     <ol className="flex flex-wrap gap-x-1 gap-y-2 text-xs">
-      {STEPS.map((step, index) => {
+      {steps.map((step, index) => {
         const reached = index < done;
         return (
-          <li key={step.kind} className="flex items-center gap-1">
+          <li key={step.id} className="flex items-center gap-1">
             <span
               className={cn(
                 "flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold",
@@ -228,7 +246,7 @@ function StepStrip({ done }: { done: number }) {
               {index + 1}
             </span>
             <span className={reached ? undefined : "text-muted"}>{step.label}</span>
-            {index < STEPS.length - 1 && (
+            {index < steps.length - 1 && (
               <span aria-hidden="true" className="mx-1 text-muted">→</span>
             )}
           </li>
@@ -242,6 +260,41 @@ function Speaker({ children }: { children: React.ReactNode }) {
   return <p className="mb-1 text-xs text-muted">{children}</p>;
 }
 
+/** One message from the matchmaker: who it is for, and who wrote it. */
+function MatchmakerMessage({
+  recipient,
+  note,
+  llm,
+  children,
+}: {
+  recipient: { id: string; type: FruitType };
+  /** How the reader relates to this conversation, e.g. "its best match". */
+  note: string;
+  llm: ConversationLlm;
+  children: string;
+}) {
+  return (
+    <section className="animate-fade-in flex flex-col items-end">
+      <Speaker>
+        <span aria-hidden="true">🍐</span> The matchmaker to{" "}
+        <span className="font-mono text-[var(--color-foreground)]">
+          <span aria-hidden="true">{fruitEmoji(recipient.type)}</span>{" "}
+          {shortFruitId(recipient.id)}
+        </span>{" "}
+        ({note}) ·{" "}
+        {llm.used
+          ? `written by ${llm.model ?? "the model"} in ${
+            formatDuration(llm.latencyMs)
+          }`
+          : `built-in template${
+            llm.fallbackReason ? ` (${llm.fallbackReason})` : ""
+          }`}
+      </Speaker>
+      <div className="bubble bubble--matchmaker">{children}</div>
+    </section>
+  );
+}
+
 // =============================================================================
 // THE CONVERSATION
 // =============================================================================
@@ -249,8 +302,9 @@ function Speaker({ children }: { children: React.ReactNode }) {
 /**
  * One conversation between a fruit and the system, drawn as the exchange it
  * was: the fruit speaks twice, the system stores and matches, the matchmaker
- * answers. A conversation created a moment ago is replayed step by step; a
- * stored one is shown whole.
+ * answers — and, when there is a match, writes to the best partner as well.
+ * A conversation created a moment ago is replayed step by step; a stored one
+ * is shown whole.
  */
 export function ConversationView({
   conversation,
@@ -261,13 +315,16 @@ export function ConversationView({
   replay: boolean;
   onReplayed: () => void;
 }) {
-  const { fruit, llm } = conversation;
+  const { fruit, llm, partner } = conversation;
   const name = shortFruitId(fruit.id);
   const emoji = fruitEmoji(fruit.type);
   const other = fruit.type === "apple" ? "orange" : "apple";
 
+  const steps = partner ? [...STEPS, PARTNER_STEP] : STEPS;
+  const stepCount = steps.length;
+
   const [visible, setVisible] = useState(() =>
-    replay && !prefersReducedMotion() ? 0 : STEPS.length
+    replay && !prefersReducedMotion() ? 0 : stepCount
   );
   const root = useRef<HTMLElement>(null);
 
@@ -282,22 +339,24 @@ export function ConversationView({
     const timer = setInterval(() => {
       step += 1;
       setVisible(step);
-      if (step >= STEPS.length) {
+      if (step >= stepCount) {
         clearInterval(timer);
         onReplayed();
       }
     }, REPLAY_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [replay, onReplayed]);
+  }, [replay, onReplayed, stepCount]);
 
-  const contentOf = (kind: MessageKind) =>
+  const contentOf = (kind: "attributes" | "preferences") =>
     conversation.messages.find((message) => message.kind === kind)?.content;
-  const shown = (kind: MessageKind) =>
-    STEPS.findIndex((step) => step.kind === kind) < visible;
+  const shown = (id: StepId) => {
+    const index = steps.findIndex((step) => step.id === id);
+    return index !== -1 && index < visible;
+  };
 
   const attributesText = contentOf("attributes");
   const preferencesText = contentOf("preferences");
-  const resultText = contentOf("result");
+  const resultText = conversation.resultMessage;
   const wishes = ATTRIBUTE_ORDER.flatMap((attribute) => {
     const wish = describeWish(attribute, fruit.preferences);
     return wish ? [wish] : [];
@@ -318,7 +377,7 @@ export function ConversationView({
           </p>
         </div>
         <div className="mt-3">
-          <StepStrip done={visible} />
+          <StepStrip steps={steps} done={visible} />
         </div>
       </header>
 
@@ -403,19 +462,23 @@ export function ConversationView({
         )}
 
         {shown("result") && resultText && (
-          <section className="animate-fade-in flex flex-col items-end">
-            <Speaker>
-              <span aria-hidden="true">🍐</span> The matchmaker ·{" "}
-              {llm.used
-                ? `written by ${llm.model ?? "the model"} in ${
-                  formatDuration(llm.latencyMs)
-                }`
-                : `built-in template${
-                  llm.fallbackReason ? ` (${llm.fallbackReason})` : ""
-                }`}
-            </Speaker>
-            <div className="bubble bubble--matchmaker">{resultText}</div>
-          </section>
+          <MatchmakerMessage
+            recipient={{ id: fruit.id, type: fruit.type }}
+            note={`the new ${fruit.type}`}
+            llm={llm}
+          >
+            {resultText}
+          </MatchmakerMessage>
+        )}
+
+        {shown("partner") && partner && (
+          <MatchmakerMessage
+            recipient={{ id: partner.fruitId, type: other }}
+            note="its best match"
+            llm={partner.llm}
+          >
+            {partner.message}
+          </MatchmakerMessage>
         )}
       </div>
     </article>

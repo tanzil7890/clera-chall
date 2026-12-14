@@ -5,17 +5,14 @@ import {
   buildMetrics,
   type RawConversation,
   type RawEdge,
+  type RawMessage,
   type RawMetrics,
   type RawSummaryRow,
   toConversationDetail,
   toConversationSummary,
 } from "../dashboard-model";
 import { GREAT_PEAR_THRESHOLD } from "../format";
-import type {
-  ConversationDetail,
-  ConversationMessage,
-  DashboardData,
-} from "../types";
+import type { ConversationDetail, DashboardData } from "../types";
 import { type ConfigError, type DatabaseError, withReadOnlyDb } from "./surreal";
 
 /**
@@ -93,6 +90,13 @@ const DASHBOARD_QUERY = /* surql */ `
   SELECT id, createdAt, fruit AS fruitId, fruit.type AS type, matchCount, topScore,
          poolMeanScore, llm.used AS llmUsed, durationMs
     FROM conversation ORDER BY createdAt DESC LIMIT 30;
+
+  -- 11 the other party: best partners that were told about their match
+  SELECT count() AS told,
+         count(partnerLlm.used = true) AS byModel,
+         math::sum(partnerLlm.inputTokens) AS inputTokens,
+         math::sum(partnerLlm.outputTokens) AS outputTokens
+    FROM conversation WHERE partner != NONE GROUP ALL;
 `;
 
 type DashboardRows = [
@@ -107,6 +111,7 @@ type DashboardRows = [
   RawMetrics["topPears"],
   number,
   RawSummaryRow[],
+  NonNullable<RawMetrics["partners"]>[],
 ];
 
 async function queryDashboard(db: Surreal): Promise<DashboardData> {
@@ -122,6 +127,7 @@ async function queryDashboard(db: Surreal): Promise<DashboardData> {
     topPears,
     matchedFruits,
     list,
+    partners,
   ] = await db
     .query<DashboardRows>(DASHBOARD_QUERY, { great: GREAT_PEAR_THRESHOLD })
     .json() as unknown as DashboardRows;
@@ -138,6 +144,7 @@ async function queryDashboard(db: Surreal): Promise<DashboardData> {
       outcomes,
       topPears,
       matchedFruits,
+      partners: partners[0],
     }),
     conversations: list.map(toConversationSummary),
   };
@@ -146,7 +153,7 @@ async function queryDashboard(db: Surreal): Promise<DashboardData> {
 const CONVERSATION_QUERY = /* surql */ `
   LET $c = (SELECT *, fruit.* AS fruit FROM ONLY $id);
   RETURN $c;
-  SELECT seq, role, kind, content, createdAt FROM message
+  SELECT seq, role, kind, content, createdAt, recipient FROM message
     WHERE conversation = $id ORDER BY seq;
   -- The proposals of THIS run: edges the fruit itself initiated.
   SELECT rank, mutualScore, appleToOrangeScore, orangeToAppleScore, breakdown,
@@ -160,7 +167,7 @@ const CONVERSATION_QUERY = /* surql */ `
 type ConversationRows = [
   null,
   RawConversation | null,
-  ConversationMessage[],
+  RawMessage[],
   RawEdge[],
 ];
 

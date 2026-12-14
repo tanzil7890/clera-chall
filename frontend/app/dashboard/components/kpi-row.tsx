@@ -29,7 +29,7 @@ function StatTile({ label, value, note }: StatTileProps) {
  * matchmaking works, and its note defines the number.
  */
 export function KpiRow({ metrics }: { metrics: DashboardMetrics }) {
-  const { lift, llm, coverage } = metrics;
+  const { lift, llm, coverage, partners } = metrics;
   const threshold = percent(GREAT_PEAR_THRESHOLD);
   const liftPoints = lift ? percent(lift.meanBest) - percent(lift.meanPool) : null;
 
@@ -87,7 +87,11 @@ export function KpiRow({ metrics }: { metrics: DashboardMetrics }) {
           ? "Results written by the model. The rest used the built-in template."
           : `Model answered in ${formatDuration(llm.meanLatencyMs)} on average; ${
             formatCompact(llm.inputTokens)
-          } tokens in, ${formatCompact(llm.outputTokens)} out. ${llm.template} used the template.`}
+          } tokens in, ${
+            formatCompact(llm.outputTokens)
+          } out. ${llm.template} used the template. ${partners.told} best ${
+            partners.told === 1 ? "partner was" : "partners were"
+          } told as well (${partners.byModel} by the model).`}
       />
     </dl>
   );

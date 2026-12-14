@@ -68,6 +68,8 @@ export interface ConversationMessage {
   kind: MessageKind;
   content: string;
   createdAt: string;
+  /** For a matchmaker message: the fruit it is addressed to. */
+  recipientId: string | null;
 }
 
 /** A proposed partner, seen from the fruit the conversation is about. */
@@ -95,7 +97,17 @@ export interface ConversationDetail extends ConversationSummary {
   candidatesConsidered: number;
   algorithmVersion: string;
   fruit: FruitProfile;
+  /** The matchmaker's message to the arriving fruit, and how it was produced. */
+  resultMessage: string | null;
   llm: ConversationLlm;
+  /**
+   * The other party: the best partner, the message it was sent about the
+   * match, and how that message was produced. Null when nobody else was told,
+   * and for conversations from before both parties were told.
+   */
+  partner:
+    | { fruitId: string; message: string; llm: ConversationLlm }
+    | null;
   messages: ConversationMessage[];
   matches: ConversationMatch[];
 }
@@ -164,12 +176,16 @@ export interface DashboardMetrics {
   /** Fruits that appear in at least one proposal. */
   coverage: { matched: number; total: number };
   llm: {
+    /** Arrivals whose message was written by the model / by the template. */
     narrated: number;
     template: number;
     meanLatencyMs: number | null;
+    /** Tokens of every model-written message, to arrivals and to partners. */
     inputTokens: number;
     outputTokens: number;
   };
+  /** The other party: best partners that were told about their match. */
+  partners: { told: number; byModel: number };
   meanDurationMs: number | null;
   bestScoreHistogram: HistogramBucket[];
   /** Oldest first. */

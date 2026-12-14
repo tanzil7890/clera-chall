@@ -6,11 +6,12 @@ import {
   buildWishOutcomes,
   type RawConversation,
   type RawEdge,
+  type RawMessage,
   type RawMetrics,
   toConversationDetail,
   toConversationSummary,
 } from "./dashboard-model.ts";
-import type { ConversationMessage, FruitType } from "./types.ts";
+import type { FruitType } from "./types.ts";
 
 // -----------------------------------------------------------------------------
 // fixtures
@@ -41,6 +42,7 @@ const emptyRaw: RawMetrics = {
   lift: undefined,
   llm: [],
   proposals: undefined,
+  partners: undefined,
   histogram: [],
   trend: [],
   outcomes: [],
@@ -62,6 +64,8 @@ test("an empty database yields zeros and nulls, never NaN", () => {
   assert.deepEqual(metrics.coverage, { matched: 0, total: 0 });
   assert.equal(metrics.bestScoreHistogram.length, 10);
   assert.deepEqual(metrics.trend, []);
+  assert.deepEqual(metrics.partners, { told: 0, byModel: 0 });
+  assert.equal(metrics.llm.inputTokens, 0);
 });
 
 test("pool is split by type and by source", () => {
@@ -145,6 +149,39 @@ test("llm usage separates narrated from template conversations", () => {
     inputTokens: 59000,
     outputTokens: 6900,
   });
+});
+
+test("partners told are counted, and their tokens added to the total", () => {
+  const metrics = buildMetrics({
+    ...emptyRaw,
+    llm: [
+      {
+        used: true,
+        n: 17,
+        meanLatencyMs: 4450.4,
+        inputTokens: 59000,
+        outputTokens: 6900,
+      },
+    ],
+    partners: { told: 4, byModel: 3, inputTokens: 5788, outputTokens: 1256 },
+  });
+  assert.deepEqual(metrics.partners, { told: 4, byModel: 3 });
+  assert.equal(metrics.llm.inputTokens, 64788);
+  assert.equal(metrics.llm.outputTokens, 8156);
+  // Latency and the narrated count stay about the arrivals only.
+  assert.equal(metrics.llm.narrated, 17);
+  assert.equal(metrics.llm.meanLatencyMs, 4450.4);
+});
+
+test("partner tokens are null when every partner got the template", () => {
+  // math::sum over absent fields: SurrealDB returns 0, but null must be safe too.
+  const metrics = buildMetrics({
+    ...emptyRaw,
+    partners: { told: 2, byModel: 0, inputTokens: null, outputTokens: null },
+  });
+  assert.deepEqual(metrics.partners, { told: 2, byModel: 0 });
+  assert.equal(metrics.llm.inputTokens, 0);
+  assert.equal(metrics.llm.outputTokens, 0);
 });
 
 test("trend is returned oldest first", () => {
@@ -242,7 +279,7 @@ test("summary normalises missing scores to null", () => {
   assert.equal(summary.fruitType, "apple");
 });
 
-const messages: ConversationMessage[] = [
+const messages: RawMessage[] = [
   {
     seq: 2,
     role: "fruit",
@@ -324,4 +361,75 @@ test("detail sorts messages and fills absent llm fields with null", () => {
   });
   assert.equal(detail.poolMeanScore, 0.23);
   assert.equal(detail.fruit.type, "apple");
+  assert.deepEqual(detail.messages.map((message) => message.recipientId), [
+    null,
+    null,
+  ]);
+});
+
+const result = (seq: number, content: string, recipient?: string): RawMessage => ({
+  seq,
+  role: "matchmaker",
+  kind: "result",
+  content,
+  createdAt: "2026-12-14T00:00:00Z",
+  ...(recipient ? { recipient } : {}),
+});
+
+test("both parties: each result goes to the fruit it is addressed to", () => {
+  const detail = toConversationDetail(
+    {
+      ...conversation("apple"),
+      partner: "fruit:orange_o",
+      partnerLlm: { used: true, model: "claude-opus-5-5", latencyMs: 2100 },
+    },
+    // Stored order must not matter: the address decides, not the position.
+    [
+      result(6, "to the orange", "fruit:orange_o"),
+      ...messages,
+      result(5, "to the apple", "fruit:apple_new"),
+    ],
+    [edge(1)],
+  );
+  assert.equal(detail.resultMessage, "to the apple");
+  assert.deepEqual(detail.partner, {
+    fruitId: "fruit:orange_o",
+    message: "to the orange",
+    llm: {
+      used: true,
+      model: "claude-opus-5-5",
+      latencyMs: 2100,
+      inputTokens: null,
+      outputTokens: null,
+      fallbackReason: null,
+    },
+  });
+  // The arriving fruit's own usage is untouched by the partner's.
+  assert.equal(detail.llm.used, false);
+});
+
+test("a conversation from before both parties were told still shows its result", () => {
+  const detail = toConversationDetail(
+    conversation("apple"),
+    [...messages, result(5, "the only result")],
+    [edge(1)],
+  );
+  assert.equal(detail.resultMessage, "the only result");
+  assert.equal(detail.partner, null);
+});
+
+test("nobody else told: no partner, and no result means null, not a crash", () => {
+  const detail = toConversationDetail(conversation("apple"), messages, []);
+  assert.equal(detail.resultMessage, null);
+  assert.equal(detail.partner, null);
+});
+
+test("a partner without its message is not shown as told", () => {
+  const detail = toConversationDetail(
+    { ...conversation("apple"), partner: "fruit:orange_o" },
+    [...messages, result(5, "to the apple", "fruit:apple_new")],
+    [edge(1)],
+  );
+  assert.equal(detail.resultMessage, "to the apple");
+  assert.equal(detail.partner, null);
 });
