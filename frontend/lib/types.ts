@@ -113,6 +113,67 @@ export interface ConversationDetail extends ConversationSummary {
 }
 
 // =============================================================================
+// A FRUIT AND ITS INBOX
+// =============================================================================
+
+/** One row of "Inboxes" on the dashboard: a fruit and how much it was told. */
+export interface InboxSummary {
+  fruitId: string;
+  fruitType: FruitType;
+  messages: number;
+  latestAt: string;
+}
+
+/** One message the matchmaker wrote to a fruit. */
+export interface InboxEntry {
+  id: string;
+  createdAt: string;
+  content: string;
+  conversationId: string;
+  /**
+   * Why the fruit heard from the matchmaker: it had just arrived, or a
+   * newcomer's best match turned out to be this fruit.
+   */
+  reason: "arrival" | "partner";
+  /**
+   * The other fruit. For "partner": the newcomer. For "arrival": the best
+   * partner that was told at the same time, when there was one.
+   */
+  counterpart: { id: string; type: FruitType } | null;
+  /** Mutual score of that conversation's best match; for "partner", of this pair. */
+  topScore: number | null;
+  /** How many partners were proposed to the fruit that arrived. */
+  matchCount: number;
+  /** How this message was produced. */
+  llm: ConversationLlm;
+}
+
+/** A fruit's own page: who it is, and everything the matchmaker told it. */
+export interface FruitInbox {
+  fruit: FruitProfile & { createdAt: string };
+  /** Messages addressed to this fruit, over all pages. */
+  total: number;
+  /** Of those: about its own arrival / as the best match of a newcomer. */
+  asArrival: number;
+  asPartner: number;
+  pairs: {
+    /** Proposed pairs this fruit is part of. */
+    total: number;
+    /** Pairs where a later arrival was compared with this fruit and it made the list. */
+    asCandidate: number;
+    /** Of those, the ones where this fruit ranked first. */
+    asBestOfNewcomer: number;
+    bestScore: number | null;
+  };
+  /** 1-based; always a page that exists. */
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  /** The messages of this page, newest first. */
+  entries: InboxEntry[];
+}
+
+// =============================================================================
 // METRICS
 // =============================================================================
 
@@ -197,4 +258,6 @@ export interface DashboardMetrics {
 export interface DashboardData {
   metrics: DashboardMetrics;
   conversations: ConversationSummary[];
+  /** The fruits the matchmaker wrote to most. */
+  inboxes: InboxSummary[];
 }

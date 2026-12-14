@@ -5,7 +5,6 @@ import {
   GREAT_PEAR_THRESHOLD,
   OUTCOME_LABELS,
   percent,
-  shortFruitId,
 } from "@/lib/format";
 import { formatUtc } from "@/lib/time";
 import type {
@@ -16,6 +15,7 @@ import type {
   WishOutcomeRow,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { FruitLink } from "./fruit-link";
 
 // =============================================================================
 // These charts are plain HTML and SVG rendered on the server. Hover and focus
@@ -572,12 +572,10 @@ export function TopPears({ pears }: { pears: TopPear[] }) {
                   >
                     <td className="px-2 py-2 font-mono text-sm leading-5">
                       <div className="whitespace-nowrap">
-                        <span aria-hidden="true">🍎</span>{" "}
-                        {shortFruitId(pear.appleId)}
+                        <FruitLink id={pear.appleId} type="apple" />
                       </div>
                       <div className="whitespace-nowrap">
-                        <span aria-hidden="true">🍊</span>{" "}
-                        {shortFruitId(pear.orangeId)}
+                        <FruitLink id={pear.orangeId} type="orange" />
                       </div>
                     </td>
                     <td className={cn(td, "text-right font-medium")}>

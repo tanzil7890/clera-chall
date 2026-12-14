@@ -1,10 +1,13 @@
 import "server-only";
 import { Effect } from "effect";
+import { parsePage } from "@/lib/inbox-model";
 import {
   type DashboardPageData,
   isConversationId,
   loadDashboardPage,
+  loadFruitInbox,
 } from "@/lib/server/queries";
+import type { FruitInbox } from "@/lib/types";
 
 /**
  * Server-side data loader for the dashboard page.
@@ -35,6 +38,33 @@ export async function getDashboardData(
         }),
         onFailure: (error): DashboardLoad => {
           console.error("Loading the dashboard failed:", error);
+          return {
+            ok: false,
+            kind: error._tag === "ConfigError" ? "config" : "database",
+            message: error.message,
+          };
+        },
+      }),
+    ),
+  );
+}
+
+/** `data` is null when there is no such fruit. */
+export type FruitInboxLoad =
+  | { ok: true; data: FruitInbox | null }
+  | { ok: false; kind: "config" | "database"; message: string };
+
+/** Server-side data loader for a fruit's page; same failure rules as above. */
+export async function getFruitInbox(
+  key: string,
+  pageParam: string | undefined,
+): Promise<FruitInboxLoad> {
+  return Effect.runPromise(
+    loadFruitInbox(key, parsePage(pageParam)).pipe(
+      Effect.match({
+        onSuccess: (data): FruitInboxLoad => ({ ok: true, data }),
+        onFailure: (error): FruitInboxLoad => {
+          console.error("Loading a fruit's inbox failed:", error);
           return {
             ok: false,
             kind: error._tag === "ConfigError" ? "config" : "database",

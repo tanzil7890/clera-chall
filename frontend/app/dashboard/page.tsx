@@ -7,6 +7,8 @@ import {
 } from "./components/charts";
 import { ConversationList } from "./components/conversation-list";
 import { ConversationPanel } from "./components/conversation-panel";
+import { DataError } from "./components/data-error";
+import { InboxList } from "./components/inbox-list";
 import { KpiRow } from "./components/kpi-row";
 import { NewConversation } from "./components/new-conversation";
 import { RefreshButton } from "./components/refresh-button";
@@ -33,7 +35,7 @@ async function DashboardContent({
     return <DataError kind={load.kind} message={load.message} />;
   }
 
-  const { metrics, conversations, activeConversation } = load.data;
+  const { metrics, conversations, inboxes, activeConversation } = load.data;
   const { pool } = metrics;
 
   return (
@@ -52,19 +54,29 @@ async function DashboardContent({
           </div>
         </div>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
-          <div className="card self-start">
-            <h3 className="mb-3 text-sm font-medium text-muted">
-              Recent ({conversations.length}
-              {metrics.conversations > conversations.length
-                ? ` of ${metrics.conversations}`
-                : ""})
-            </h3>
-            <ConversationList
-              conversations={conversations}
-              activeId={activeConversation?.id ?? null}
-            />
+          <div className="flex flex-col gap-6 self-start">
+            <div className="card">
+              <h3 className="mb-3 text-sm font-medium text-muted">
+                Recent ({conversations.length}
+                {metrics.conversations > conversations.length
+                  ? ` of ${metrics.conversations}`
+                  : ""})
+              </h3>
+              <ConversationList
+                conversations={conversations}
+                activeId={activeConversation?.id ?? null}
+              />
+            </div>
+            <div className="card">
+              <h3 className="text-sm font-medium text-muted">Inboxes</h3>
+              <p className="mt-1 text-xs text-muted">
+                The fruits the matchmaker wrote to most. Open one to read
+                everything it was told.
+              </p>
+              <InboxList inboxes={inboxes} />
+            </div>
           </div>
-          <div className="card">
+          <div className="card self-start">
             <ConversationPanel
               conversation={activeConversation}
               missing={load.requestedConversationMissing}
@@ -105,55 +117,6 @@ async function DashboardContent({
 // =============================================================================
 // STATES
 // =============================================================================
-
-function DataError({
-  kind,
-  message,
-}: {
-  kind: "config" | "database";
-  message: string;
-}) {
-  return (
-    <div role="alert" className="card border-[var(--viz-negative)]">
-      <h2 className="text-lg font-semibold">
-        {kind === "config"
-          ? "The dashboard is not configured"
-          : "The dashboard cannot read SurrealDB"}
-      </h2>
-      <p className="mt-2 font-mono text-sm">{message}</p>
-      <div className="mt-4 text-sm text-muted">
-        <p>From the repository root:</p>
-        <ol className="mt-2 list-decimal space-y-1 pl-5">
-          {kind === "config"
-            ? (
-              <li>
-                <code>cp frontend/.env.example frontend/.env.local</code>, then
-                set <code>SURREAL_DASHBOARD_PASS</code>{" "}
-                to the value in the root <code>.env</code>.
-              </li>
-            )
-            : (
-              <>
-                <li>
-                  <code>pnpm db:up</code> starts SurrealDB.
-                </li>
-                <li>
-                  <code>pnpm db:setup</code>{" "}
-                  creates the schema, the read-only dashboard user and the seed
-                  data.
-                </li>
-                <li>
-                  The password in <code>frontend/.env.local</code>{" "}
-                  must match <code>SURREAL_DASHBOARD_PASS</code> in the root{" "}
-                  <code>.env</code>.
-                </li>
-              </>
-            )}
-        </ol>
-      </div>
-    </div>
-  );
-}
 
 function DashboardSkeleton() {
   return (

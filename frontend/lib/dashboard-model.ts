@@ -94,7 +94,7 @@ export interface RawMetrics {
   matchedFruits: number;
 }
 
-interface RawFruit {
+export interface RawFruit {
   id: string;
   type: FruitType;
   source: "seed" | "generated";
@@ -143,12 +143,12 @@ export interface RawEdge {
 // =============================================================================
 
 /** SurrealDB returns NaN-ish aggregates as null and absent fields as undefined. */
-function numberOrNull(value: number | null | undefined): number | null {
+export function numberOrNull(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 /** The database omits fields that have no value; the views want explicit nulls. */
-function toLlm(
+export function toLlm(
   raw: Partial<ConversationLlm> | null | undefined,
 ): ConversationLlm {
   return {
@@ -161,7 +161,7 @@ function toLlm(
   };
 }
 
-function toProfile(fruit: RawFruit): FruitProfile {
+export function toProfile(fruit: RawFruit): FruitProfile {
   return {
     id: fruit.id,
     type: fruit.type,

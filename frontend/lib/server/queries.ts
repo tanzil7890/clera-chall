@@ -5,14 +5,25 @@ import {
   buildMetrics,
   type RawConversation,
   type RawEdge,
+  type RawFruit,
   type RawMessage,
   type RawMetrics,
   type RawSummaryRow,
   toConversationDetail,
   toConversationSummary,
 } from "../dashboard-model";
-import { GREAT_PEAR_THRESHOLD } from "../format";
-import type { ConversationDetail, DashboardData } from "../types";
+import { GREAT_PEAR_THRESHOLD, isFruitKey } from "../format";
+import {
+  INBOX_PAGE_SIZE,
+  pageWindow,
+  type RawInboxCounts,
+  type RawInboxEntry,
+  type RawInboxSummary,
+  type RawPairCounts,
+  toFruitInbox,
+  toInboxSummary,
+} from "../inbox-model";
+import type { ConversationDetail, DashboardData, FruitInbox } from "../types";
 import { type ConfigError, type DatabaseError, withReadOnlyDb } from "./surreal";
 
 /**
@@ -97,6 +108,14 @@ const DASHBOARD_QUERY = /* surql */ `
          math::sum(partnerLlm.inputTokens) AS inputTokens,
          math::sum(partnerLlm.outputTokens) AS outputTokens
     FROM conversation WHERE partner != NONE GROUP ALL;
+
+  -- 12 inboxes: the fruits the matchmaker wrote to most
+  SELECT recipient AS fruitId, recipient.type AS type, count() AS messages,
+         time::max(createdAt) AS latestAt
+    FROM message WHERE recipient != NONE
+    GROUP BY fruitId, type
+    ORDER BY messages DESC, latestAt DESC
+    LIMIT 8;
 `;
 
 type DashboardRows = [
@@ -112,6 +131,7 @@ type DashboardRows = [
   number,
   RawSummaryRow[],
   NonNullable<RawMetrics["partners"]>[],
+  RawInboxSummary[],
 ];
 
 async function queryDashboard(db: Surreal): Promise<DashboardData> {
@@ -128,6 +148,7 @@ async function queryDashboard(db: Surreal): Promise<DashboardData> {
     matchedFruits,
     list,
     partners,
+    inboxes,
   ] = await db
     .query<DashboardRows>(DASHBOARD_QUERY, { great: GREAT_PEAR_THRESHOLD })
     .json() as unknown as DashboardRows;
@@ -147,6 +168,7 @@ async function queryDashboard(db: Surreal): Promise<DashboardData> {
       partners: partners[0],
     }),
     conversations: list.map(toConversationSummary),
+    inboxes: inboxes.map(toInboxSummary),
   };
 }
 
@@ -206,4 +228,86 @@ export const loadDashboardPage = (
       ? await queryConversation(db, conversationId)
       : null;
     return { ...dashboard, activeConversation };
+  });
+
+// =============================================================================
+// A FRUIT AND ITS INBOX
+// =============================================================================
+
+/** Who the fruit is, how much it was told, and how often it was proposed. */
+const FRUIT_HEAD_QUERY = /* surql */ `
+  LET $f = (SELECT id, type, source, attributes, preferences, communication, createdAt
+              FROM ONLY $id);
+  RETURN $f;
+
+  -- Everything addressed to this fruit: one lookup on message_recipient_idx.
+  SELECT count() AS total, count(conversation.fruit = $id) AS asArrival
+    FROM message WHERE recipient = $id GROUP ALL;
+
+  -- An edge is always written by the fruit that arrived, so "initiated by the
+  -- other kind" means: a later arrival was compared with this fruit.
+  SELECT count() AS pairs,
+         count(initiatedBy != $f.type) AS asCandidate,
+         count(rank = 1 AND initiatedBy != $f.type) AS asBestOfNewcomer,
+         math::max(mutualScore) AS bestScore
+    FROM matched_with WHERE in = $id OR out = $id GROUP ALL;
+`;
+
+type FruitHeadRows = [
+  null,
+  (RawFruit & { createdAt: string }) | null | undefined,
+  RawInboxCounts[],
+  RawPairCounts[],
+];
+
+/** One page of the inbox, newest first, each message with its conversation's facts. */
+const FRUIT_ENTRIES_QUERY = /* surql */ `
+  SELECT id, content, createdAt,
+         conversation AS conversationId,
+         conversation.fruit AS arrivalId,
+         conversation.fruit.type AS arrivalType,
+         conversation.partner AS partnerId,
+         conversation.topScore AS topScore,
+         conversation.matchCount AS matchCount,
+         conversation.llm AS llm,
+         conversation.partnerLlm AS partnerLlm
+    FROM message WHERE recipient = $id
+    ORDER BY createdAt DESC
+    LIMIT $limit START $start;
+`;
+
+/**
+ * A fruit's page. Null when the key is not a fruit key or no such fruit
+ * exists. `requestedPage` is fitted to the pages the inbox really has.
+ */
+export const loadFruitInbox = (
+  key: string,
+  requestedPage: number,
+): Effect.Effect<FruitInbox | null, ConfigError | DatabaseError> =>
+  withReadOnlyDb(async (db) => {
+    if (!isFruitKey(key)) return null;
+    const id = new StringRecordId(`fruit:${key}`);
+
+    const [, fruit, counts, pairs] = await db
+      .query<FruitHeadRows>(FRUIT_HEAD_QUERY, { id })
+      .json() as unknown as FruitHeadRows;
+    if (!fruit) return null;
+
+    const total = counts[0]?.total ?? 0;
+    const window = pageWindow(total, requestedPage, INBOX_PAGE_SIZE);
+    const entries = total === 0 ? [] : (await db
+      .query<[RawInboxEntry[]]>(FRUIT_ENTRIES_QUERY, {
+        id,
+        limit: INBOX_PAGE_SIZE,
+        start: window.start,
+      })
+      .json() as unknown as [RawInboxEntry[]])[0];
+
+    return toFruitInbox({
+      fruit,
+      counts: counts[0],
+      pairs: pairs[0],
+      window,
+      entries,
+    });
   });

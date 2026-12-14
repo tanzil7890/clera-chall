@@ -14,7 +14,7 @@ interface StatTileProps {
   note: string;
 }
 
-function StatTile({ label, value, note }: StatTileProps) {
+export function StatTile({ label, value, note }: StatTileProps) {
   return (
     <div className="metric-card">
       <dt className="text-sm text-muted">{label}</dt>

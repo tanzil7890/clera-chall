@@ -1,14 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   ATTRIBUTE_LABELS,
   ATTRIBUTE_ORDER,
   describeAttribute,
+  describeAuthor,
   describeWish,
   formatDuration,
   formatPercent,
   fruitEmoji,
+  fruitHref,
   OUTCOME_ICONS,
   OUTCOME_LABELS,
   percent,
@@ -25,6 +28,8 @@ import type {
   FruitType,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Chips } from "./chips";
+import { FruitLink } from "./fruit-link";
 
 // =============================================================================
 // THE STEPS OF THE TASK FLOW
@@ -66,15 +71,6 @@ function prefersReducedMotion(): boolean {
 // =============================================================================
 // SMALL PIECES
 // =============================================================================
-
-function Chips({ items }: { items: string[] }) {
-  if (items.length === 0) return null;
-  return (
-    <ul className="mt-2 flex flex-wrap gap-1.5">
-      {items.map((item) => <li key={item} className="chip text-muted">{item}</li>)}
-    </ul>
-  );
-}
 
 /** One wish with its outcome: icon and words, never colour alone. */
 function WishChip({
@@ -165,10 +161,7 @@ function MatchRow({
     <li className="rounded-lg border border-[var(--color-border)] p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="w-6 text-sm text-muted tabular-nums">#{match.rank}</span>
-        <span className="font-mono text-sm">
-          <span aria-hidden="true">{fruitEmoji(partner.type)}</span>{" "}
-          {shortFruitId(partner.id)}
-        </span>
+        <FruitLink id={partner.id} type={partner.type} className="text-sm" />
         <div
           className="flex min-w-[10rem] flex-1 items-center gap-2"
           role="img"
@@ -277,18 +270,12 @@ function MatchmakerMessage({
     <section className="animate-fade-in flex flex-col items-end">
       <Speaker>
         <span aria-hidden="true">🍐</span> The matchmaker to{" "}
-        <span className="font-mono text-[var(--color-foreground)]">
-          <span aria-hidden="true">{fruitEmoji(recipient.type)}</span>{" "}
-          {shortFruitId(recipient.id)}
-        </span>{" "}
-        ({note}) ·{" "}
-        {llm.used
-          ? `written by ${llm.model ?? "the model"} in ${
-            formatDuration(llm.latencyMs)
-          }`
-          : `built-in template${
-            llm.fallbackReason ? ` (${llm.fallbackReason})` : ""
-          }`}
+        <FruitLink
+          id={recipient.id}
+          type={recipient.type}
+          className="text-[var(--color-foreground)]"
+        />{" "}
+        ({note}) · {describeAuthor(llm)}
       </Speaker>
       <div className="bubble bubble--matchmaker">{children}</div>
     </section>
@@ -366,9 +353,18 @@ export function ConversationView({
     <article ref={root} className="scroll-mt-6" aria-label={`Conversation with ${name}`}>
       <header className="border-b border-[var(--color-border)] pb-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h3 className="font-mono text-lg font-semibold">
-            <span aria-hidden="true">{emoji}</span> {name}
-          </h3>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h3 className="font-mono text-lg font-semibold">
+              <span aria-hidden="true">{emoji}</span> {name}
+            </h3>
+            <Link
+              href={fruitHref(fruit.id)}
+              prefetch={false}
+              className="text-xs text-muted underline decoration-[var(--color-border)] decoration-1 underline-offset-4 hover:decoration-current"
+            >
+              Open its inbox
+            </Link>
+          </div>
           <p className="text-xs text-muted">
             <time dateTime={conversation.createdAt}>
               {formatUtc(conversation.createdAt)}

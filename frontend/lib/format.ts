@@ -3,6 +3,7 @@
  * usable from server components, client components and tests alike.
  */
 import type {
+  ConversationLlm,
   CriterionOutcome,
   FruitAttributes,
   FruitPreferences,
@@ -75,15 +76,51 @@ export function formatPercent(score: number | null | undefined): string {
  * "fruit:apple_86b16c4c194f…" → "apple_86b16c4c".
  */
 export function shortFruitId(id: string): string {
-  const key = id.includes(":") ? id.slice(id.indexOf(":") + 1) : id;
+  const key = fruitKey(id);
   const generated = /^(apple|orange)_([0-9a-f]{32})$/.exec(key);
   return generated ? `${generated[1]}_${generated[2].slice(0, 8)}` : key;
+}
+
+/** The part of a record id after the table: "fruit:seed_orange_07" → "seed_orange_07". */
+export function fruitKey(id: string): string {
+  return id.includes(":") ? id.slice(id.indexOf(":") + 1) : id;
+}
+
+/**
+ * The two shapes a fruit's key can have: one from the seed file
+ * ("seed_orange_07") or one generated on arrival ("apple_" + 32 hex digits).
+ * Keys arrive in URLs, so they are checked before they reach a query.
+ */
+const FRUIT_KEY =
+  /^(?:seed_(?:apple|orange)_\d{2,6}|(?:apple|orange)_[0-9a-f]{32})$/;
+
+export function isFruitKey(value: unknown): value is string {
+  return typeof value === "string" && FRUIT_KEY.test(value);
+}
+
+/** Where a fruit's own page (its profile and inbox) lives. */
+export function fruitHref(id: string): string {
+  return `/dashboard/fruits/${fruitKey(id)}`;
 }
 
 /** 4684 → "4.7 s"; 20 → "20 ms" */
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null) return "—";
   return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** Who wrote a matchmaker message: the model and how fast, or the template and why. */
+export function describeAuthor(
+  llm: Pick<ConversationLlm, "used" | "model" | "latencyMs" | "fallbackReason">,
+): string {
+  return llm.used
+    ? `written by ${llm.model ?? "the model"} in ${formatDuration(llm.latencyMs)}`
+    : `built-in template${llm.fallbackReason ? ` (${llm.fallbackReason})` : ""}`;
+}
+
+/** 1 → "1 message"; 3 → "3 messages" */
+export function countOf(count: number, singular: string): string {
+  return `${count.toLocaleString("en-US")} ${singular}${count === 1 ? "" : "s"}`;
 }
 
 /** 55554 → "55.6K" */
